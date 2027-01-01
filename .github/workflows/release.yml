@@ -41,6 +41,12 @@ jobs:
           releaseDraft: false
           prerelease: false
 
+      - name: Upload portable exe to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "v$(node -p "require('./src-tauri/tauri.conf.json').version")" src-tauri/target/release/aurawall.exe --clobber
+
       - uses: actions/upload-artifact@v4
         with:
           name: aurawall-msi
