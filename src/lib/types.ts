@@ -17,6 +17,39 @@ export interface Wallpaper {
   speed: number; // 0.5-2.0
   filter: FilterType;
   parallax: number; // 0-100
+  builtin?: boolean;
+  // Optional metadata for imported / local gallery entries.
+  author?: string;
+  version?: string;
+  added?: string;
+  popularity?: number;
+}
+
+export type OptimizeMode = 'ultra' | 'balanced' | 'gacor';
+
+export interface OptimizeProgress {
+  id: string;
+  percent: number;
+  status: 'running' | 'done' | 'error';
+  message?: string;
+  output?: string;
+}
+
+export interface GeneratedShader {
+  matched: boolean;
+  template: string | null;
+  source?: string;
+  suggestions: string[];
+}
+
+export interface CompanionInfo {
+  url: string;
+  token: string;
+  lan?: boolean;
+}
+
+export interface WeatherKudus {
+  precipitation: number; // 0..1
 }
 
 export type WidgetType = 'Clock' | 'Date' | 'Weather' | 'GPUMeter' | 'NowPlaying' | 'Todo';
