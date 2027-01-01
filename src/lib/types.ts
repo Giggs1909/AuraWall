@@ -1,4 +1,4 @@
-export type WallpaperType = 'Video' | 'GIF' | 'Shader' | 'Image' | 'WebGL';
+export type WallpaperType = 'Video' | 'GIF' | 'Shader' | 'Image' | 'WebGL' | 'Web';
 export type FilterType = 'None' | 'Warm' | 'Cool' | 'BW' | 'Vibrant';
 
 export interface Wallpaper {

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AuraWall</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b0d12;
+        user-select: none;
+        cursor: default;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        background: #0b0d12;
+      }
+      #stage video,
+      #stage img {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        pointer-events: none;
+      }
+      #stage img.kb {
+        transform-origin: center center;
+        will-change: transform;
+        animation: aw-kb 20s ease-in-out infinite alternate;
+      }
+      @keyframes aw-kb {
+        from {
+          transform: scale(1);
+        }
+        to {
+          transform: scale(1.08);
+        }
+      }
+      #stage iframe {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #0b0d12;
+      }
+      /* Paused state: freeze video (JS) and the Ken Burns animation (CSS). */
+      #stage.paused img.kb {
+        animation-play-state: paused;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <script>
+      (function () {
+        var stage = document.getElementById('stage');
+        var video = null;
+
+        function clearStage() {
+          if (video) {
+            try {
+              video.pause();
+            } catch (e) {}
+            video.removeAttribute('src');
+            try {
+              video.load();
+            } catch (e) {}
+            video = null;
+          }
+          stage.classList.remove('paused');
+          while (stage.firstChild) stage.removeChild(stage.firstChild);
+        }
+
+        function markError() {
+          stage.style.background = '#0b0d12';
+        }
+
+        window.awPlay = function (cfg) {
+          clearStage();
+          cfg = cfg || {};
+          var kind = String(cfg.kind || '').toLowerCase();
+          stage.style.background = '';
+          if (kind === 'video') {
+            video = document.createElement('video');
+            video.autoplay = true;
+            video.loop = true;
+            video.muted = true;
+            video.defaultMuted = true;
+            video.playsInline = true;
+            video.setAttribute('muted', '');
+            video.setAttribute('playsinline', '');
+            video.setAttribute('disablepictureinpicture', '');
+            video.preload = 'auto';
+            video.addEventListener('error', markError);
+            video.src = cfg.src;
+            stage.appendChild(video);
+            var p = video.play();
+            if (p && p.catch) p.catch(function () {});
+          } else if (kind === 'gif' || kind === 'image') {
+            var img = document.createElement('img');
+            img.alt = '';
+            img.decoding = 'async';
+            img.draggable = false;
+            if (kind === 'image') img.className = 'kb';
+            img.addEventListener('error', markError);
+            img.src = cfg.src;
+            stage.appendChild(img);
+          } else if (kind === 'web') {
+            var frame = document.createElement('iframe');
+            frame.setAttribute('allow', 'autoplay; fullscreen');
+            frame.setAttribute('allowfullscreen', '');
+            if (cfg.src) {
+              frame.src = cfg.src;
+            } else {
+              frame.srcdoc = String(cfg.html || '');
+            }
+            stage.appendChild(frame);
+          }
+          if (cfg.paused) window.awPause();
+        };
+
+        window.awPause = function () {
+          stage.classList.add('paused');
+          if (video) {
+            try {
+              video.pause();
+            } catch (e) {}
+          }
+        };
+
+        window.awResume = function () {
+          stage.classList.remove('paused');
+          if (video) {
+            var p = video.play();
+            if (p && p.catch) p.catch(function () {});
+          }
+        };
+      })();
+    </script>
+  </body>
+</html>

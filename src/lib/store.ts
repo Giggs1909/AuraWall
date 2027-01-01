@@ -84,9 +84,11 @@ interface ApplyResult {
 }
 
 // Dummy ids are UI ids; the engine expects the shader file stem (hujan-kota -> hujan).
+// Imported wallpapers keep their backend folder id (originalPath is a local file path).
 function backendId(id: string): string {
   const w = get(wallpapers).find((x) => x.id === id);
-  const file = w?.originalPath.split('/').pop()?.replace(/\.[^.]+$/, '');
+  if (!w || !w.builtin) return id;
+  const file = w.originalPath.split('/').pop()?.replace(/\.[^.]+$/, '');
   return (file || id).toLowerCase();
 }
 

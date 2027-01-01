@@ -43,10 +43,14 @@ fn main() {
     }
 
     tauri::Builder::default()
+        .register_uri_scheme_protocol("aura", |_ctx, request| {
+            engine::media::serve_asset(request)
+        })
         .setup(|app| {
             cleanup::remember_original_wallpaper();
             cleanup::ensure_autostart();
             tray::setup(app);
+            engine::media::init(app.handle().clone());
             smart_pause::start(app.handle().clone());
             if let Some(win) = app.get_webview_window("main") {
                 fit_window_to_monitor(&win);
