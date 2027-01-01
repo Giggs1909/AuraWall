@@ -38,7 +38,7 @@
   </header>
 
   <main>
-    <p class="lead" data-tauri-drag-region>Step1 — foundation is wired: Tauri + Svelte + SQLite + config.</p>
+    <p class="lead" data-tauri-drag-region>Step 1 — foundation is wired: Tauri + Svelte + SQLite + config.</p>
 
     {#if $configReady}
       <section class="card" style={`animation-delay:${first.delay}ms`}>
@@ -46,7 +46,7 @@
         <div class="row"><span>Theme</span><b>{$config.theme}</b></div>
         <div class="row">
           <span>Accent</span>
-          <span class="swatch-wrap"><i class="swatch" style={`background:${`config.accent}`}></i><b>{$config.accent}</b></span>
+          <span class="swatch-wrap"><i class="swatch" style={`background:${$config.accent}`}></i><b>{$config.accent}</b></span>
         </div>
         <div class="row"><span>Radius</span><b>{$config.radius}px</b></div>
         <div class="row"><span>Companion token</span><b>{$config.companionToken}</b></div>
