@@ -1,4 +1,4 @@
-use rustlite::Connection;
+use rusqlite::Connection;
 use std::path::Path;
 
 const SCHEMA: &str = "
