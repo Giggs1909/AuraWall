@@ -37,15 +37,15 @@ jobs:
           tauriScript: npm run tauri
           tagName: v__VERSION__
           releaseName: 'AuraWall v__VERSION__'
-          releaseBody: 'Windows installer (MSI, x64) for AuraWall.'
+          releaseBody: 'Windows installer (MSI, x64) + portable exe for AuraWall.'
           releaseDraft: false
           prerelease: false
 
-      - name: Remove portable exe from release
+      - name: Upload portable exe to release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete-asset "v$(node -p "require('./src-tauri/tauri.conf.json').version")" aurawall.exe --yes || true
+        run: gh release upload "v$(node -p "require('./src-tauri/tauri.conf.json').version")" src-tauri/target/release/aurawall.exe --clobber
 
       - uses: actions/upload-artifact@v4
         with:
