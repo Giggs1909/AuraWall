@@ -14,6 +14,7 @@
   } from '../lib/store';
   import { formatFPS, formatMB, thumbUrl } from '../lib/utils';
   import Icon from './Icon.svelte';
+  import Preview from './Preview.svelte';
   import Segmented from './Segmented.svelte';
   import SliderSpring from './SliderSpring.svelte';
 
@@ -106,7 +107,9 @@
   </header>
 
   <div class="preview">
-    {#if thumb}
+    {#if wallpaper.builtin}
+      <Preview id={wallpaper.id} label={wallpaper.name} />
+    {:else if thumb}
       <img src={thumb} alt={`${wallpaper.name} preview`} draggable="false" />
     {/if}
     <span class="type-chip">{wallpaper.type}</span>

@@ -21,6 +21,7 @@
   const DRAG_THRESHOLD = 6;
 
   let dock = $state<Dock>('top');
+  let free = $state<{ x: number; y: number } | null>(null);
   let dragging = $state(false);
   let root: HTMLDivElement;
   let nav: HTMLDivElement;
@@ -69,7 +70,10 @@
     const h = root.offsetHeight;
     let tx = 0;
     let ty = 0;
-    if (dock === 'top') {
+    if (free) {
+      tx = free.x;
+      ty = free.y;
+    } else if (dock === 'top') {
       tx = (pr.width - w) / 2;
       ty = EDGE;
     } else if (dock === 'bottom') {
@@ -171,15 +175,26 @@
     const pr = p.getBoundingClientRect();
     const cx = x.value + root.offsetWidth / 2;
     const cy = y.value + root.offsetHeight / 2;
-    const dist: Record<Dock, number> = {
-      top: cy,
-      bottom: Math.max(0, pr.height - BOTTOM_CLEAR - cy),
-      left: cx,
-      right: pr.width - cx
+    const w = root.offsetWidth;
+    const h = root.offsetHeight;
+    const gap: Record<Dock, number> = {
+      top: y.value,
+      bottom: pr.height - (y.value + h),
+      left: x.value,
+      right: pr.width - (x.value + w)
     };
-    const next = (Object.keys(dist) as Dock[]).reduce((a, b) => (dist[b] < dist[a] ? b : a));
-    dock = next;
-    void place(true);
+    // Magnetic snap 20px: dock only when dropped near an edge, otherwise stay where dropped.
+    const nearest = (Object.keys(gap) as Dock[]).reduce((a, b) => (gap[b] < gap[a] ? b : a));
+    if (gap[nearest] <= 20) {
+      dock = nearest;
+      free = null;
+      void place(true);
+    } else {
+      free = {
+        x: clamp(x.value, 0, Math.max(0, pr.width - w)),
+        y: clamp(y.value, 0, Math.max(0, pr.height - h))
+      };
+    }
     setTimeout(() => (suppressClick = false), 0);
   }
 
