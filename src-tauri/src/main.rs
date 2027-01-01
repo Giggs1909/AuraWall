@@ -2,10 +2,15 @@
 
 mod cleanup;
 mod commands;
+mod companion;
 mod config;
 mod db;
 mod engine;
+mod placeholder;
+mod smart_pause;
 mod tray;
+mod wallpapers;
+mod weather;
 
 use tauri::Manager;
 
@@ -41,6 +46,7 @@ fn main() {
             cleanup::remember_original_wallpaper();
             cleanup::ensure_autostart();
             tray::setup(app);
+            smart_pause::start(app.handle().clone());
             if let Some(win) = app.get_webview_window("main") {
                 fit_window_to_monitor(&win);
             }
@@ -69,7 +75,20 @@ fn main() {
             commands::pause_wallpaper,
             commands::resume_wallpaper,
             commands::generate_shader,
-            commands::uninstall_app
+            commands::uninstall_app,
+            commands::optimize_wallpaper,
+            commands::import_file,
+            commands::import_link,
+            commands::get_wallpapers,
+            commands::delete_wallpaper,
+            commands::get_gpu_stats,
+            commands::export_theme,
+            commands::import_theme,
+            commands::export_backup,
+            commands::import_backup,
+            commands::start_companion,
+            commands::stop_companion,
+            commands::get_weather_kudus
         ])
         .run(tauri::generate_context!())
         .expect("error while running AuraWall");
