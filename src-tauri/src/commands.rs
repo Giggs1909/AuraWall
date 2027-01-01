@@ -50,7 +50,7 @@ pub fn uninstall_app(delete_data: bool) -> Result<(), String> {
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-fn hidden(cmd: &mut Command) -> &mut Command {
+pub(crate) fn hidden(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -65,7 +65,7 @@ fn tail_lines(s: &str, n: usize) -> String {
     lines[start..].join(" | ")
 }
 
-fn find_on_path(exe: &str) -> Option<PathBuf> {
+pub(crate) fn find_on_path(exe: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     let out = {
         let mut cmd = Command::new("where.exe");
@@ -580,4 +580,14 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
     }
+}
+
+#[tauri::command]
+pub fn browse_platform(source: String, query: String) -> Result<Value, String> {
+    crate::platforms::browse(&source, &query)
+}
+
+#[tauri::command]
+pub fn import_image(url: String) -> Result<Value, String> {
+    crate::platforms::import_image(&url)
 }
