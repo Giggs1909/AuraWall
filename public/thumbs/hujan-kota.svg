@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16202B"/>
+      <stop offset="0.65" stop-color="#223140"/>
+      <stop offset="1" stop-color="#141C25"/>
+    </linearGradient>
+    <linearGradient id="street" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#26333F"/>
+      <stop offset="1" stop-color="#0F151C"/>
+    </linearGradient>
+    <radialGradient id="lamp" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFC46B" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#FFC46B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="480" height="300" fill="url(#sky)"/>
+  <g fill="#101923">
+    <rect x="0" y="132" width="46" height="124"/>
+    <rect x="42" y="96" width="58" height="160"/>
+    <rect x="96" y="150" width="40" height="106"/>
+    <rect x="132" y="74" width="66" height="182"/>
+    <rect x="194" y="128" width="52" height="128"/>
+    <rect x="242" y="104" width="44" height="152"/>
+    <rect x="282" y="60" width="70" height="196"/>
+    <rect x="348" y="140" width="46" height="116"/>
+    <rect x="390" y="92" width="52" height="164"/>
+    <rect x="438" y="122" width="42" height="134"/>
+  </g>
+  <g fill="#FFB45A">
+    <rect x="52" y="110" width="6" height="8"/><rect x="66" y="110" width="6" height="8"/><rect x="80" y="128" width="6" height="8"/>
+    <rect x="52" y="142" width="6" height="8"/><rect x="66" y="170" width="6" height="8"/><rect x="80" y="156" width="6" height="8"/>
+    <rect x="144" y="90" width="7" height="9"/><rect x="160" y="90" width="7" height="9"/><rect x="176" y="114" width="7" height="9"/>
+    <rect x="144" y="128" width="7" height="9"/><rect x="160" y="156" width="7" height="9"/><rect x="176" y="156" width="7" height="9"/>
+    <rect x="144" y="188" width="7" height="9"/><rect x="176" y="206" width="7" height="9"/>
+    <rect x="204" y="142" width="6" height="8"/><rect x="222" y="142" width="6" height="8"/><rect x="204" y="180" width="6" height="8"/>
+    <rect x="252" y="122" width="6" height="8"/><rect x="266" y="154" width="6" height="8"/><rect x="252" y="190" width="6" height="8"/>
+    <rect x="294" y="78" width="8" height="10"/><rect x="314" y="78" width="8" height="10"/><rect x="334" y="104" width="8" height="10"/>
+    <rect x="294" y="120" width="8" height="10"/><rect x="334" y="146" width="8" height="10"/><rect x="314" y="176" width="8" height="10"/>
+    <rect x="294" y="206" width="8" height="10"/>
+    <rect x="358" y="156" width="6" height="8"/><rect x="376" y="186" width="6" height="8"/>
+    <rect x="400" y="110" width="7" height="9"/><rect x="420" y="138" width="7" height="9"/><rect x="400" y="174" width="7" height="9"/>
+    <rect x="448" y="140" width="6" height="8"/><rect x="464" y="178" width="6" height="8"/>
+  </g>
+  <circle cx="248" cy="150" r="70" fill="url(#lamp)" opacity="0.35"/>
+  <rect x="0" y="242" width="480" height="58" fill="url(#street)"/>
+  <ellipse cx="248" cy="262" rx="60" ry="8" fill="#FFB45A" opacity="0.22"/>
+  <ellipse cx="164" cy="272" rx="44" ry="6" fill="#FFB45A" opacity="0.14"/>
+  <ellipse cx="326" cy="282" rx="52" ry="6" fill="#9CC4E0" opacity="0.12"/>
+  <g stroke="#C7DCEA" stroke-width="1.3" stroke-linecap="round" opacity="0.42">
+    <path d="M28 20l-10 34M86 6l-12 40M148 22l-9 28M204 4l-13 42M268 18l-10 34M322 8l-12 40M388 24l-9 30M442 10l-12 38M468 58l-9 28M60 90l-8 25M182 96l-8 25M356 92l-9 26M118 170l-9 26M410 186l-8 24"/>
+    <path d="M52 48l-9 28M232 52l-9 28M292 62l-8 24M458 118l-8 25" opacity="0.6"/>
+  </g>
+</svg>
