@@ -31,8 +31,8 @@ fn main() {
 
     tauri::Builder::default()
         .setup(|app| {
-            if let Some(win) = app.get_webiew_window("main") {
-                fit_window_to_monitor(&gin);
+            if let Some(win) = app.get_webview_window("main") {
+                fit_window_to_monitor(&win);
             }
             Ok(())
         })
