@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { config, loadConfig, restoreWallpaper } from './lib/store';
+  import { config, loadConfig, loadWallpapers, restoreWallpaper } from './lib/store';
   import { applyTokens } from './lib/tokens';
   import type { Route } from './lib/nav';
   import FloatingTab from './components/FloatingTab.svelte';
@@ -18,7 +18,8 @@
   let hint = $state('Ctrl K');
 
   onMount(() => {
-    void loadConfig().then(restoreWallpaper);
+    // Wallpapers first so restoreWallpaper can resolve imported ids from the backend.
+    void Promise.all([loadWallpapers(), loadConfig()]).then(([, cfg]) => restoreWallpaper(cfg));
     if (/Mac|iPhone|iPad/.test(navigator.platform)) hint = '⌘ K';
     // Tray menu "Settings" sends a navigate event.
     let unlisten: (() => void) | undefined;
