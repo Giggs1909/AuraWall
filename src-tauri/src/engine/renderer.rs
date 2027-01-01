@@ -19,7 +19,7 @@ pub type Reply = SyncSender<Result<Value, String>>;
 // Win32 FFI (raw externs, no `windows` crate)
 // ---------------------------------------------------------------------------
 
-type HWND = isize;
+pub(crate) type HWND = isize;
 type HINSTANCE = isize;
 type WPARAM = usize;
 type LPARAM = isize;
@@ -179,7 +179,7 @@ unsafe fn find_window(class: &str, title: Option<&str>) -> HWND {
     )
 }
 
-fn screen_size() -> (i32, i32) {
+pub(crate) fn screen_size() -> (i32, i32) {
     unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
 }
 
@@ -235,7 +235,7 @@ unsafe fn find_raised_workerw(progman: HWND) -> Option<HWND> {
 /// Find the window that should host our render window.
 /// Returns (host_hwnd, layered_child): layered_child is true when the host is Progman
 /// itself and our window must be a WS_EX_LAYERED child placed right below SHELLDLL_DefView.
-unsafe fn discover_host() -> Option<(HWND, bool)> {
+pub(crate) unsafe fn discover_host() -> Option<(HWND, bool)> {
     let progman = find_window("Progman", None);
     if progman == 0 {
         return None;
@@ -826,6 +826,19 @@ impl Engine {
                 self.needs_frame = true;
                 let _ = reply.send(Ok(json!({"paused": false})));
             }
+            Cmd::Stop { reply } => {
+                if let Some(p) = self.pending.take() {
+                    let _ = p.reply.send(Err("superseded by a media wallpaper".into()));
+                }
+                // Dropping `live` destroys the render window so the hosted media
+                // webview can take its place behind the desktop icons.
+                self.live = None;
+                self.active = None;
+                self.paused = false;
+                self.needs_frame = false;
+                self.attach_attempts = 0;
+                let _ = reply.send(Ok(json!({"stopped": true})));
+            }
         }
     }
 
@@ -1225,6 +1238,7 @@ enum Cmd {
     Apply { id: String, reply: Reply },
     Pause { reply: Reply },
     Resume { reply: Reply },
+    Stop { reply: Reply },
 }
 
 // ---------------------------------------------------------------------------
@@ -1302,6 +1316,11 @@ pub fn pause() -> Result<Value, String> {
 
 pub fn resume() -> Result<Value, String> {
     call(|reply| Cmd::Resume { reply })
+}
+
+/// Tear down the wgpu render window (used when a hosted media wallpaper takes over).
+pub fn stop() -> Result<Value, String> {
+    call(|reply| Cmd::Stop { reply })
 }
 
 #[cfg(test)]
