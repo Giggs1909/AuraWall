@@ -1,13 +1,40 @@
 <script lang="ts">
-  import { wallpapers } from '../lib/store';
+  import { onDestroy, onMount } from 'svelte';
+  import { wallpapers, upsertWallpaper, applyWallpaper } from '../lib/store';
+  import { importFile, importLink, generateShader, type GeneratedShader } from '../lib/api';
+  import { inTauri } from '../lib/tauri';
   import Card3D from '../components/Card3D.svelte';
   import PanelDetail from '../components/PanelDetail.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Icon from '../components/Icon.svelte';
 
+  type ToolPanel = 'import' | 'link' | 'ai' | null;
+
   let query = $state('');
   let favOnly = $state(false);
   let selectedId = $state<string | null>(null);
+
+  // Tool panels (import file / paste link / AI generator).
+  let panel = $state<ToolPanel>(null);
+  let dragging = $state(false);
+
+  let filePath = $state('');
+  let importing = $state(false);
+  let importMsg = $state('');
+  let importErr = $state(false);
+
+  let linkUrl = $state('');
+  let linkBusy = $state(false);
+  let linkMsg = $state('');
+  let linkErr = $state(false);
+
+  let aiPrompt = $state('');
+  let aiBusy = $state(false);
+  let aiResult = $state<GeneratedShader | null>(null);
+  let aiMsg = $state('');
+  let aiErr = $state(false);
+  let copied = $state(false);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const list = $derived(
     $wallpapers.filter((w) => {
@@ -18,6 +45,19 @@
   );
   const selected = $derived($wallpapers.find((w) => w.id === selectedId) ?? null);
   const filtering = $derived(query.trim() !== '' || favOnly);
+  const builtinCount = $derived($wallpapers.filter((w) => w.builtin).length);
+
+  const matchedWallpaper = $derived.by(() => {
+    const t = aiResult?.template;
+    if (!aiResult?.matched || !t) return null;
+    const tl = t.toLowerCase();
+    return (
+      $wallpapers.find((w) => {
+        const stem = w.originalPath.split('/').pop()?.replace(/\.[^.]+$/, '').toLowerCase();
+        return w.id.toLowerCase() === tl || stem === tl;
+      }) ?? null
+    );
+  });
 
   function clearFilters() {
     query = '';
@@ -27,13 +67,146 @@
   function toggleSelect(id: string) {
     selectedId = selectedId === id ? null : id;
   }
+
+  function togglePanel(next: ToolPanel) {
+    panel = panel === next ? null : next;
+  }
+
+  async function doImport(src: string) {
+    const path = src.trim().replace(/^"|"$/g, '');
+    if (!path || importing) return;
+    importing = true;
+    importErr = false;
+    importMsg = '';
+    const r = await importFile(path);
+    importing = false;
+    if (!r.ok) {
+      importErr = true;
+      importMsg = r.error || 'Import failed.';
+      return;
+    }
+    if (!r.tauri) {
+      importMsg = 'Importing runs in the desktop app.';
+      return;
+    }
+    if (!r.value) {
+      importErr = true;
+      importMsg = 'Import finished without returning a wallpaper.';
+      return;
+    }
+    const w = upsertWallpaper(r.value);
+    importMsg = `Imported ${w.name}.`;
+    filePath = '';
+  }
+
+  async function doImportLink(url: string) {
+    const link = url.trim();
+    if (!link || linkBusy) return;
+    linkBusy = true;
+    linkErr = false;
+    linkMsg = '';
+    const r = await importLink(link);
+    linkBusy = false;
+    if (!r.ok) {
+      linkErr = true;
+      linkMsg = r.error || 'Link import failed.';
+      return;
+    }
+    if (!r.tauri) {
+      linkMsg = 'Link import runs in the desktop app.';
+      return;
+    }
+    if (!r.value) {
+      linkErr = true;
+      linkMsg = 'Link import finished without returning a wallpaper.';
+      return;
+    }
+    const w = upsertWallpaper(r.value);
+    linkMsg = `Imported ${w.name}.`;
+    linkUrl = '';
+  }
+
+  async function runGenerate() {
+    const prompt = aiPrompt.trim();
+    if (!prompt || aiBusy) return;
+    aiBusy = true;
+    aiErr = false;
+    aiMsg = '';
+    aiResult = null;
+    const r = await generateShader(prompt);
+    aiBusy = false;
+    if (!r.ok) {
+      aiErr = true;
+      aiMsg = r.error || 'Generation failed.';
+      return;
+    }
+    if (!r.tauri || !r.value) {
+      aiMsg = 'Shader generation runs in the desktop app.';
+      return;
+    }
+    aiResult = r.value;
+  }
+
+  function applyMatched() {
+    const w = matchedWallpaper;
+    if (w) void applyWallpaper(w.id);
+  }
+
+  async function copySource() {
+    const source = aiResult?.source ?? '';
+    if (!source) return;
+    try {
+      await navigator.clipboard?.writeText(source);
+      copied = true;
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => (copied = false), 1500);
+    } catch (e) {
+      console.error('clipboard failed', e);
+    }
+  }
+
+  onMount(() => {
+    if (!inTauri()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    import('@tauri-apps/api/webview')
+      .then(async ({ getCurrentWebview }) => {
+        const un = await getCurrentWebview().onDragDropEvent((event) => {
+          const p = event.payload;
+          if (p.type === 'drop') {
+            dragging = false;
+            const first = p.paths[0];
+            if (first) {
+              panel = 'import';
+              filePath = first;
+              void doImport(first);
+            }
+          } else if (p.type === 'enter' || p.type === 'over') {
+            dragging = true;
+          } else {
+            dragging = false;
+          }
+        });
+        if (cancelled) un();
+        else unlisten = un;
+      })
+      .catch((e) => console.error('drag-drop listener failed', e));
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  });
+
+  onDestroy(() => {
+    if (copyTimer) clearTimeout(copyTimer);
+  });
 </script>
 
 <section class="route" class:has-panel={!!selected}>
   <header class="head">
     <div>
       <h1>Gallery</h1>
-      <p>{$wallpapers.length} wallpapers · {list.length} shown · dummy data for Step 2</p>
+      <p>{$wallpapers.length} wallpapers · {builtinCount} built-in · {list.length} shown</p>
     </div>
     <div class="tools">
       <label class="search">
@@ -53,6 +226,171 @@
     </div>
   </header>
 
+  <div class="actions" role="toolbar" aria-label="Import and generate">
+    <button
+      type="button"
+      class="act"
+      class:on={panel === 'import'}
+      aria-expanded={panel === 'import'}
+      onclick={() => togglePanel('import')}
+    >
+      <Icon name="plus" size={14} />
+      <span>Import file</span>
+    </button>
+    <button
+      type="button"
+      class="act"
+      class:on={panel === 'link'}
+      aria-expanded={panel === 'link'}
+      onclick={() => togglePanel('link')}
+    >
+      <Icon name="layers" size={14} />
+      <span>Paste link</span>
+    </button>
+    <button
+      type="button"
+      class="act"
+      class:on={panel === 'ai'}
+      aria-expanded={panel === 'ai'}
+      onclick={() => togglePanel('ai')}
+    >
+      <Icon name="star" size={14} />
+      <span>AI Generator</span>
+    </button>
+    {#if dragging}
+      <span class="drop-hint" role="status">Drop to import</span>
+    {/if}
+  </div>
+
+  {#if panel === 'import'}
+    <div class="tool card">
+      <form
+        class="tool-row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void doImport(filePath);
+        }}
+      >
+        <label class="tool-field">
+          <span>File path</span>
+          <input
+            type="text"
+            placeholder="C:\Users\you\Videos\clip.mp4"
+            aria-label="File path to import"
+            bind:value={filePath}
+          />
+        </label>
+        <button type="submit" class="tool-btn" disabled={importing || !filePath.trim()}>
+          {importing ? 'Importing…' : 'Import'}
+        </button>
+      </form>
+      <p class="tool-hint">
+        Video, GIF, image or .aurawall file. You can also drop a file anywhere on this window.
+      </p>
+      {#if importMsg}
+        <p class="tool-msg" class:err={importErr} role={importErr ? 'alert' : 'status'}>{importMsg}</p>
+      {/if}
+    </div>
+  {/if}
+
+  {#if panel === 'link'}
+    <div class="tool card">
+      <form
+        class="tool-row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void doImportLink(linkUrl);
+        }}
+      >
+        <label class="tool-field">
+          <span>Link</span>
+          <input
+            type="text"
+            inputmode="url"
+            placeholder="https://youtube.com/… or Shadertoy URL"
+            aria-label="Link to import"
+            bind:value={linkUrl}
+          />
+        </label>
+        <button type="submit" class="tool-btn" disabled={linkBusy || !linkUrl.trim()}>
+          {linkBusy ? 'Fetching…' : 'Import'}
+        </button>
+      </form>
+      <p class="tool-hint">YouTube, TikTok or Shadertoy links are downloaded by the desktop backend.</p>
+      {#if linkMsg}
+        <p class="tool-msg" class:err={linkErr} role={linkErr ? 'alert' : 'status'}>{linkMsg}</p>
+      {/if}
+    </div>
+  {/if}
+
+  {#if panel === 'ai'}
+    <div class="tool card">
+      <form
+        class="tool-row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void runGenerate();
+        }}
+      >
+        <label class="tool-field">
+          <span>Prompt</span>
+          <input
+            type="text"
+            placeholder="e.g. rain at night in a neon city"
+            aria-label="Describe your wallpaper"
+            maxlength="200"
+            bind:value={aiPrompt}
+          />
+        </label>
+        <button type="submit" class="tool-btn" disabled={aiBusy || !aiPrompt.trim()}>
+          {aiBusy ? 'Generating…' : 'Generate'}
+        </button>
+      </form>
+      {#if aiMsg}
+        <p class="tool-msg" class:err={aiErr} role={aiErr ? 'alert' : 'status'}>{aiMsg}</p>
+      {/if}
+      {#if aiResult?.matched}
+        <div class="ai-result">
+          <div class="ai-head">
+            <span class="ai-template">{aiResult.template ?? 'Generated'}</span>
+            <div class="ai-actions">
+              {#if matchedWallpaper}
+                <button type="button" class="tool-btn" onclick={applyMatched}>
+                  <Icon name="play" size={12} />
+                  <span>Apply {matchedWallpaper.name}</span>
+                </button>
+              {/if}
+              {#if aiResult.source}
+                <button type="button" class="tool-btn ghost" onclick={copySource}>
+                  <Icon name={copied ? 'check' : 'layers'} size={12} />
+                  <span>{copied ? 'Copied' : 'Copy source'}</span>
+                </button>
+              {/if}
+            </div>
+          </div>
+          {#if aiResult.source}
+            <pre class="ai-source">{aiResult.source}</pre>
+          {:else}
+            <p class="tool-hint">Template matched, but no source preview was returned.</p>
+          {/if}
+        </div>
+      {:else if aiResult && !aiResult.matched}
+        <div class="ai-suggest">
+          {#if aiResult.suggestions.length > 0}
+            <p class="tool-hint">No exact match. Try one of these prompts:</p>
+            <div class="chips">
+              {#each aiResult.suggestions as s, i (i)}
+                <button type="button" class="chip-btn" onclick={() => (aiPrompt = s)}>{s}</button>
+              {/each}
+            </div>
+          {:else}
+            <p class="tool-hint">No matching template. Try describing the mood or scene differently.</p>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
+
   {#if list.length > 0}
     <div class="grid">
       {#each list as w, i (w.id)}
@@ -69,7 +407,7 @@
   {:else}
     <EmptyState
       title="No wallpapers yet"
-      message="Drop a video, GIF, shader, or image to start your collection. For now the six signature wallpapers live here as dummy data."
+      message="Import a video, GIF or image from the Import file button, or describe a shader in the AI Generator."
     />
   {/if}
 
@@ -169,6 +507,248 @@
     color: #fff;
   }
 
+  .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .act {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--aw-radius-pill, 999px);
+    background: color-mix(in srgb, var(--aw-card) calc(var(--aw-card-opacity, 1) * 100%), transparent);
+    box-shadow: var(--aw-shadow-card), var(--aw-shadow-inset, inset 0 1px 0 rgba(255, 255, 255, 0.8));
+    color: color-mix(in srgb, var(--aw-text) 76%, transparent);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .act:hover {
+    color: var(--aw-text);
+  }
+
+  .act.on {
+    background: var(--aw-accent);
+    color: #fff;
+  }
+
+  .drop-hint {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: var(--aw-radius-pill, 999px);
+    background: color-mix(in srgb, var(--aw-accent) 16%, transparent);
+    color: var(--aw-accent);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .card {
+    border-radius: var(--aw-radius-card, 20px);
+    background: color-mix(in srgb, var(--aw-card) calc(var(--aw-card-opacity, 1) * 100%), transparent);
+    box-shadow: var(--aw-shadow-card), var(--aw-shadow-inset, inset 0 1px 0 rgba(255, 255, 255, 0.8));
+  }
+
+  .tool {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    min-width: 0;
+    animation: tool-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  @keyframes tool-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .tool-row {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .tool-field {
+    flex: 1;
+    min-width: 180px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    color: color-mix(in srgb, var(--aw-text) 62%, transparent);
+  }
+
+  .tool-field input {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid color-mix(in srgb, var(--aw-text) 14%, transparent);
+    border-radius: 10px;
+    padding: 8px 10px;
+    background: color-mix(in srgb, var(--aw-text) 4%, transparent);
+    color: var(--aw-text);
+    font-size: 13px;
+    outline: none;
+  }
+
+  .tool-field input:focus {
+    border-color: var(--aw-accent);
+  }
+
+  .tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 0;
+    border-radius: var(--aw-radius-button, 14px);
+    padding: 9px 14px;
+    background: var(--aw-accent);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .tool-btn:hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+
+  .tool-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .tool-btn.ghost {
+    border: 1px solid color-mix(in srgb, var(--aw-text) 14%, transparent);
+    background: transparent;
+    color: var(--aw-text);
+  }
+
+  .tool-btn.ghost:hover:not(:disabled) {
+    border-color: var(--aw-accent);
+    color: var(--aw-accent);
+    filter: none;
+  }
+
+  .tool-hint {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: color-mix(in srgb, var(--aw-text) 55%, transparent);
+  }
+
+  .tool-msg {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: color-mix(in srgb, var(--aw-text) 72%, transparent);
+    overflow-wrap: anywhere;
+  }
+
+  .tool-msg.err {
+    color: #d94848;
+  }
+
+  .ai-result {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .ai-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .ai-template {
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: var(--aw-radius-pill, 999px);
+    background: color-mix(in srgb, var(--aw-accent) 14%, transparent);
+    color: var(--aw-accent);
+  }
+
+  .ai-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .ai-actions .tool-btn {
+    padding: 7px 11px;
+    font-size: 12px;
+  }
+
+  .ai-source {
+    margin: 0;
+    padding: 10px;
+    max-height: 220px;
+    overflow: auto;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--aw-text) 6%, transparent);
+    color: var(--aw-text);
+    font-family: 'Cascadia Mono', Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: pre;
+    user-select: text;
+  }
+
+  .ai-suggest {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chip-btn {
+    border: 1px solid color-mix(in srgb, var(--aw-text) 14%, transparent);
+    border-radius: var(--aw-radius-pill, 999px);
+    padding: 5px 11px;
+    background: transparent;
+    color: var(--aw-text);
+    font-size: 12px;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .chip-btn:hover {
+    border-color: var(--aw-accent);
+    color: var(--aw-accent);
+  }
+
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -196,6 +776,10 @@
     .search input {
       width: 100%;
       max-width: none;
+    }
+
+    .tool-field {
+      min-width: 140px;
     }
 
     .grid {
