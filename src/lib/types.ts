@@ -106,3 +106,13 @@ export interface GpuStats {
   gpu: number;
   ram: number;
 }
+
+export interface PlatformItem {
+  id: string;
+  title: string;
+  thumb: string;
+  url: string;
+  resolution: string;
+  kind: string;
+  source: string;
+}
