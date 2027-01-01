@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -27,7 +28,27 @@ pub fn cache_dir() -> PathBuf {
     dir
 }
 
-fn random_six_digits() -> String {
+/// %APPDATA%\AuraWall\Wallpapers — imported/generated wallpapers, one folder per id.
+pub fn wallpapers_dir() -> PathBuf {
+    app_dir().join("Wallpapers")
+}
+
+/// %USERPROFILE%\Documents (exports go into Documents\AuraWall).
+pub fn documents_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(app_dir)
+        .join("Documents")
+}
+
+pub fn unix_ts() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub(crate) fn random_six_digits() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
@@ -100,6 +121,82 @@ pub fn load() -> Value {
 pub fn save(config: Value) -> Result<(), String> {
     let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
     fs::write(config_path(), text).map_err(|e| e.to_string())
+}
+
+/// Fills missing top-level keys from defaults; rejects non-object config bodies.
+pub fn merge_defaults(value: Value) -> Result<Value, String> {
+    match value {
+        Value::Object(mut map) => {
+            if let Value::Object(defaults) = default_config() {
+                fill_missing(&mut map, &defaults);
+            }
+            Ok(Value::Object(map))
+        }
+        _ => Err("Config must be a JSON object".into()),
+    }
+}
+
+/// Typed view of config.json. Every field falls back to its default so older or
+/// partial config files still deserialize.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Config {
+    pub mode: String,
+    pub layout_preset: String,
+    pub theme: String,
+    pub accent: String,
+    pub radius: i32,
+    pub shadow: String,
+    pub card_opacity: i32,
+    pub font: String,
+    pub animation: String,
+    pub animation_speed: String,
+    pub magnetic_on: bool,
+    pub magnetic_strength: String,
+    pub smart_pause_on: bool,
+    pub playlist_on: bool,
+    pub playlist: Vec<Value>,
+    pub multi_monitor_mode: String,
+    pub widgets: Vec<Value>,
+    pub companion_token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_wallpaper: Option<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            mode: "Balanced".into(),
+            layout_preset: "Mac".into(),
+            theme: "Auto".into(),
+            accent: "#FF6B2C".into(),
+            radius: 20,
+            shadow: "Soft".into(),
+            card_opacity: 100,
+            font: "Inter".into(),
+            animation: "Full".into(),
+            animation_speed: "Normal".into(),
+            magnetic_on: true,
+            magnetic_strength: "Soft".into(),
+            smart_pause_on: true,
+            playlist_on: false,
+            playlist: Vec::new(),
+            multi_monitor_mode: "PerMonitor".into(),
+            widgets: Vec::new(),
+            companion_token: random_six_digits(),
+            last_wallpaper: None,
+        }
+    }
+}
+
+impl Config {
+    pub fn from_value(value: &Value) -> Config {
+        serde_json::from_value::<Config>(value.clone()).unwrap_or_default()
+    }
+
+    pub fn to_value(&self) -> Value {
+        serde_json::to_value(self).unwrap_or_else(|_| default_config())
+    }
 }
 
 #[cfg(test)]
