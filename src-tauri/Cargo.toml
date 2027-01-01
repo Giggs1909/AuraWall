@@ -1,6 +1,6 @@
 [package]
 name = "aurawall"
-version = "0.1.1"
+version = "0.1.2"
 description = "AuraWall - local-first live wallpaper engine"
 edition = "2021"
 
@@ -8,7 +8,12 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["dx12", "wgsl", "std"] }
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+naga = { version = "31.0.1", default-features = false, features = ["wgsl-in"] }
