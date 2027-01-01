@@ -1,14 +1,18 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import type { FilterType, Wallpaper } from '../lib/types';
+  import type { FilterType, Mode, Wallpaper } from '../lib/types';
   import {
     activeWallpaperId,
     applyWallpaper,
+    config,
+    optimizeModeFor,
+    optimizeProgress,
     removeWallpaper,
+    runOptimize,
     toggleFavorite,
     updateWallpaper
   } from '../lib/store';
-  import { formatFPS, formatMB } from '../lib/utils';
+  import { formatFPS, formatMB, thumbUrl } from '../lib/utils';
   import Icon from './Icon.svelte';
   import Segmented from './Segmented.svelte';
   import SliderSpring from './SliderSpring.svelte';
@@ -16,8 +20,20 @@
   let { wallpaper, onClose }: { wallpaper: Wallpaper; onClose: () => void } = $props();
 
   const FILTERS: FilterType[] = ['None', 'Warm', 'Cool', 'BW', 'Vibrant'];
+  const OPT_MODES: Mode[] = ['Ultra Light', 'Balanced', 'Gacor'];
   let applied = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  let optMode = $state<Mode>($config.mode);
+  let optBusy = $state(false);
+  let optMsg = $state('');
+  let optErr = $state(false);
+  let deleting = $state(false);
+  let delErr = $state('');
+
+  const thumb = $derived(thumbUrl(wallpaper.thumbnailPath));
+  const progress = $derived($optimizeProgress[wallpaper.id] ?? null);
+  const pct = $derived(progress ? Math.min(100, Math.max(0, progress.percent)) : 0);
 
   function set(patch: Partial<Wallpaper>) {
     updateWallpaper(wallpaper.id, patch);
@@ -30,8 +46,34 @@
     timer = setTimeout(() => (applied = false), 400);
   }
 
-  function onDelete() {
-    removeWallpaper(wallpaper.id);
+  async function doOptimize() {
+    if (optBusy || deleting) return;
+    optBusy = true;
+    optErr = false;
+    optMsg = '';
+    const r = await runOptimize(wallpaper.id, optimizeModeFor(optMode));
+    optBusy = false;
+    if (!r.tauri) {
+      optErr = true;
+      optMsg = 'Optimization runs in the desktop app.';
+      return;
+    }
+    if (!r.ok) {
+      optErr = true;
+      optMsg = r.error || 'Optimize failed.';
+    }
+  }
+
+  async function onDelete() {
+    if (wallpaper.builtin || deleting) return;
+    deleting = true;
+    delErr = '';
+    const r = await removeWallpaper(wallpaper.id);
+    deleting = false;
+    if (!r.ok) {
+      delErr = r.error || 'Delete failed.';
+      return;
+    }
     onClose();
   }
 
@@ -64,7 +106,9 @@
   </header>
 
   <div class="preview">
-    <img src={wallpaper.thumbnailPath} alt={`${wallpaper.name} preview`} draggable="false" />
+    {#if thumb}
+      <img src={thumb} alt={`${wallpaper.name} preview`} draggable="false" />
+    {/if}
     <span class="type-chip">{wallpaper.type}</span>
   </div>
 
@@ -131,6 +175,35 @@
     />
   </div>
 
+  <div class="optimize-block">
+    <span class="field-label">Optimize for desktop</span>
+    <Segmented
+      options={OPT_MODES}
+      value={optMode}
+      label="Optimize mode"
+      onSelect={(v) => (optMode = v as Mode)}
+    />
+    <button type="button" class="opt-btn" onclick={doOptimize} disabled={optBusy || deleting}>
+      <Icon name="gpu" size={14} />
+      <span>{optBusy ? 'Optimizing…' : 'Optimize'}</span>
+    </button>
+    {#if progress}
+      <div class="opt-progress" class:err={progress.status === 'error'} class:done={progress.status === 'done'}>
+        <span class="opt-track" aria-hidden="true"><i style={`width:${pct}%`}></i></span>
+        <span class="opt-status" role={progress.status === 'error' ? 'alert' : 'status'}>
+          {progress.status === 'running'
+            ? `Optimizing… ${Math.round(pct)}%`
+            : progress.status === 'done'
+              ? `Done${progress.output ? `: ${progress.output}` : ''}`
+              : progress.message || 'Optimize failed'}
+        </span>
+      </div>
+    {/if}
+    {#if optMsg}
+      <p class="opt-msg" class:err={optErr}>{optMsg}</p>
+    {/if}
+  </div>
+
   <footer>
     <button type="button" class="apply-btn" onclick={doApply}>
       <Icon name={applied ? 'check' : 'play'} size={14} />
@@ -138,10 +211,19 @@
         {applied ? 'Applied' : $activeWallpaperId === wallpaper.id ? 'Running — Apply again' : 'Apply wallpaper'}
       </span>
     </button>
-    <button type="button" class="delete-btn" onclick={onDelete}>
+    <button
+      type="button"
+      class="delete-btn"
+      onclick={onDelete}
+      disabled={wallpaper.builtin || deleting}
+      title={wallpaper.builtin ? 'Built-in wallpapers cannot be deleted' : 'Delete wallpaper'}
+    >
       <Icon name="trash" size={14} />
-      <span>Delete</span>
+      <span>{deleting ? 'Deleting…' : wallpaper.builtin ? 'Built-in' : 'Delete'}</span>
     </button>
+    {#if delErr}
+      <p class="opt-msg err" role="alert">{delErr}</p>
+    {/if}
   </footer>
 </aside>
 
@@ -328,6 +410,81 @@
     color: color-mix(in srgb, var(--aw-text) 62%, transparent);
   }
 
+  .optimize-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 4px;
+    border-top: 1px solid color-mix(in srgb, var(--aw-text) 9%, transparent);
+  }
+
+  .opt-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 1px solid color-mix(in srgb, var(--aw-accent) 50%, transparent);
+    border-radius: var(--aw-radius-button, 14px);
+    padding: 9px 14px;
+    background: transparent;
+    color: var(--aw-accent);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .opt-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--aw-accent) 10%, transparent);
+  }
+
+  .opt-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .opt-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .opt-track {
+    display: block;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--aw-text) 12%, transparent);
+    overflow: hidden;
+  }
+
+  .opt-track i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--aw-accent);
+  }
+
+  .opt-progress.done .opt-track i {
+    background: #3bb273;
+  }
+
+  .opt-progress.err .opt-track i {
+    background: #d94848;
+  }
+
+  .opt-status,
+  .opt-msg {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: color-mix(in srgb, var(--aw-text) 64%, transparent);
+    overflow-wrap: anywhere;
+  }
+
+  .opt-msg.err,
+  .opt-progress.err .opt-status {
+    color: #d94848;
+  }
+
   footer {
     display: flex;
     flex-direction: column;
@@ -382,9 +539,14 @@
     cursor: pointer;
   }
 
-  .delete-btn:hover {
+  .delete-btn:hover:not(:disabled) {
     color: #d94848;
     border-color: color-mix(in srgb, #d94848 45%, transparent);
+  }
+
+  .delete-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   @media (max-width: 720px) {
