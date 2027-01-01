@@ -249,7 +249,7 @@
   @media (max-width: 470px) {
     .bottom-bar {
       gap: 8px;
-      padding-right: 20px;
+      padding-right: 10px;
     }
 
     .meter,
