@@ -1,29 +1,83 @@
 <script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import type { IconName } from '../lib/icons';
+  import type { GpuStats } from '../lib/types';
+  import { getGpuStats } from '../lib/api';
+  import { wallpapers } from '../lib/store';
 
-  // Step 2 mock stats. Live values come from get_gpu_stats in a later step.
-  const gauges = [
-    { label: 'GPU', value: 3, unit: '%' },
-    { label: 'CPU', value: 9, unit: '%' },
-    { label: 'RAM', value: 18, unit: '%' }
-  ];
+  // Live stats polled every 500ms; mock numbers stay as fallback until first response.
+  const MOCK: GpuStats = { gpu: 3, cpu: 9, ram: 18 };
+  let stats = $state<GpuStats>({ ...MOCK });
+  let live = $state(false);
+  let polling = false;
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  // 60 samples = 30s of history at the 500ms poll interval.
+  let gpuHistory = $state<number[]>([3, 2, 3, 3, 2, 3, 3, 2, 3, 3, 3, 2, 3, 3, 2, 3, 3, 2, 3, 3, 3, 2, 3, 3]);
+
+  const clampPct = (n: unknown, fallback: number) => {
+    const v = Number(n);
+    return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : fallback;
+  };
+
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    try {
+      const r = await getGpuStats();
+      if (r.ok && r.tauri && r.value && typeof r.value === 'object') {
+        const next: GpuStats = {
+          gpu: clampPct(r.value.gpu, MOCK.gpu),
+          cpu: clampPct(r.value.cpu, MOCK.cpu),
+          ram: clampPct(r.value.ram, MOCK.ram)
+        };
+        stats = next;
+        live = true;
+        gpuHistory = [...gpuHistory.slice(-59), next.gpu];
+      }
+    } finally {
+      polling = false;
+    }
+  }
+
+  onMount(() => {
+    void poll();
+    timer = setInterval(() => void poll(), 500);
+  });
+
+  onDestroy(() => {
+    if (timer) clearInterval(timer);
+  });
+
+  const gauges = $derived([
+    { label: 'GPU', value: Math.round(stats.gpu), unit: '%' },
+    { label: 'CPU', value: Math.round(stats.cpu), unit: '%' },
+    { label: 'RAM', value: Math.round(stats.ram), unit: '%' }
+  ]);
   const RING_R = 34;
   const RING_C = 2 * Math.PI * RING_R;
 
-  const fpsHistory = [60, 60, 59, 60, 60, 58, 60, 60, 60, 59, 60, 60, 57, 60, 60, 59, 60, 60, 58, 60, 60, 60, 59, 60, 60, 60];
-  const fpsMin = 50;
-  const fpsMax = 65;
   const SW = 320;
   const SH = 90;
-  const fpsPoints = fpsHistory
-    .map((v, i) => {
-      const x = (i / (fpsHistory.length - 1)) * SW;
-      const y = SH - 8 - ((v - fpsMin) / (fpsMax - fpsMin)) * (SH - 16);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-  const fpsArea = `0,${SH} ${fpsPoints} ${SW},${SH}`;
+  const spark = $derived.by(() => {
+    const hist = gpuHistory;
+    const maxV = Math.max(10, ...hist);
+    const points = hist
+      .map((v, i) => {
+        const x = (i / Math.max(1, hist.length - 1)) * SW;
+        const y = SH - 8 - (Math.min(maxV, Math.max(0, v)) / maxV) * (SH - 16);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+    return {
+      points,
+      area: `0,${SH} ${points} ${SW},${SH}`,
+      min: Math.min(...hist),
+      max: Math.max(...hist),
+      latest: hist[hist.length - 1] ?? 0
+    };
+  });
 
   const week = [
     { day: 'Mon', hours: 3.2 },
@@ -35,6 +89,8 @@
     { day: 'Sun', hours: 4.2 }
   ];
   const weekMax = 8;
+  // Dummy-safe hour counter derived from the week bars.
+  const totalHours = week.reduce((sum, d) => sum + d.hours, 0);
 
   const badges: { name: string; desc: string; icon: IconName; unlocked: boolean }[] = [
     { name: 'First Apply', desc: 'Applied your first wallpaper', icon: 'star', unlocked: true },
@@ -42,18 +98,21 @@
     { name: 'Use 7 Days', desc: '3 of 7 days with AuraWall', icon: 'calendar', unlocked: false }
   ];
 
-  const tiles = [
-    { label: 'Total hours used', value: '42.5 h' },
-    { label: 'GPU saved', value: `${Math.round(((15 - 3) / 15) * 100)}%` },
-    { label: 'Favorite wallpaper', value: 'Kala' }
-  ];
+  const tiles = $derived([
+    { label: 'Total hours used', value: `${totalHours.toFixed(1)} h` },
+    {
+      label: 'GPU saved',
+      value: `${Math.min(100, Math.max(0, Math.round(((15 - stats.gpu) / 15) * 100)))}%`
+    },
+    { label: 'Favorite wallpaper', value: $wallpapers.find((w) => w.favorite)?.name ?? '—' }
+  ]);
 </script>
 
 <section class="route">
   <header class="head">
     <div>
       <h1>Stats</h1>
-      <p>Mock numbers for Step 2 · live stats will come from get_gpu_stats</p>
+      <p>{live ? 'Live system stats · refreshed every 500ms' : 'Demo numbers · install the desktop app for live stats'}</p>
     </div>
   </header>
 
@@ -97,16 +156,22 @@
 
     <div class="card spark-card">
       <div class="card-head">
-        <h2>FPS history</h2>
+        <h2>GPU history</h2>
         <span class="chip">60 fps target</span>
       </div>
-      <svg class="spark" viewBox={`0 0 ${SW} ${SH}`} preserveAspectRatio="none" role="img" aria-label="FPS history, steady at 60 fps">
-        <polygon points={fpsArea} fill="color-mix(in srgb, var(--aw-accent) 16%, transparent)" />
-        <polyline points={fpsPoints} fill="none" stroke="var(--aw-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      <svg
+        class="spark"
+        viewBox={`0 0 ${SW} ${SH}`}
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`GPU usage history, latest ${Math.round(spark.latest)} percent`}
+      >
+        <polygon points={spark.area} fill="color-mix(in srgb, var(--aw-accent) 16%, transparent)" />
+        <polyline points={spark.points} fill="none" stroke="var(--aw-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
       </svg>
       <div class="spark-foot">
-        <span>min 57 · max 60</span>
-        <b>60 fps</b>
+        <span>min {Math.round(spark.min)}% · max {Math.round(spark.max)}% · 60 samples</span>
+        <b>{Math.round(stats.gpu)}% GPU</b>
       </div>
     </div>
   </div>
