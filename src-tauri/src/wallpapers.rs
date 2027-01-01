@@ -39,8 +39,12 @@ pub const BUILTINS: [(&str, &str, &str, &str); 6] = [
     ("kertas", "Kertas", "kertas.wgsl", "/thumbs/kertas.svg"),
 ];
 
-pub const PLAIN_EXTS: [&str; 10] = [
-    "mp4", "webm", "mkv", "mov", "avi", "gif", "png", "jpg", "jpeg", "wgsl",
+pub const PLAIN_EXTS: [&str; 22] = [
+    "mp4", "webm", "mkv", "mov", "avi", "m4v", "ts", "wmv", // Video
+    "gif", "apng", // GIF
+    "png", "jpg", "jpeg", "webp", "bmp", "avif", // Image
+    "html", "htm", "url", // Web
+    "wgsl", "glsl", "frag", // Shader
 ];
 
 pub fn is_builtin(id: &str) -> bool {
@@ -107,10 +111,11 @@ pub fn wallpaper_dir(id: &str) -> Result<PathBuf, String> {
 
 pub fn infer_type(ext: &str) -> &'static str {
     match ext.to_ascii_lowercase().as_str() {
-        "mp4" | "webm" | "mkv" | "mov" | "avi" => "Video",
-        "gif" => "GIF",
-        "wgsl" => "Shader",
-        "png" | "jpg" | "jpeg" => "Image",
+        "mp4" | "webm" | "mkv" | "mov" | "avi" | "m4v" | "ts" | "wmv" => "Video",
+        "gif" | "apng" => "GIF",
+        "wgsl" | "glsl" | "frag" => "Shader",
+        "png" | "jpg" | "jpeg" | "webp" | "bmp" | "avif" => "Image",
+        "html" | "htm" | "url" => "Web",
         _ => "Video",
     }
 }
@@ -118,8 +123,7 @@ pub fn infer_type(ext: &str) -> &'static str {
 fn gpu_hint(ty: &str) -> f64 {
     match ty {
         "Video" => 2.0,
-        "GIF" => 1.0,
-        "Shader" => 1.0,
+        "GIF" | "Shader" | "Web" => 1.0,
         _ => 0.0,
     }
 }
@@ -283,7 +287,7 @@ pub fn import_file(src: &Path) -> Result<Value, String> {
     import_plain_file(src)
 }
 
-/// Imports a plain media file (mp4/webm/mkv/mov/avi/gif/png/jpg/wgsl) as a new wallpaper folder.
+/// Imports a plain media file (see `PLAIN_EXTS`) as a new wallpaper folder.
 pub fn import_plain_file(src: &Path) -> Result<Value, String> {
     if !src.is_file() {
         return Err("File cannot be read".into());
@@ -392,7 +396,7 @@ pub fn import_archive_in(src: &Path, root: &Path) -> Result<Value, String> {
                 config_idx = Some(i);
             }
         } else if let Some(ext) = lc.strip_prefix("main.") {
-            if matches!(ext, "wgsl" | "mp4" | "gif") && main_idx.is_none() {
+            if PLAIN_EXTS.contains(&ext) && main_idx.is_none() {
                 main_idx = Some((i, ext.to_string()));
             }
         }
@@ -535,6 +539,28 @@ mod tests {
         assert!(is_builtin("kala"));
         assert!(is_builtin("Hujan Kota"));
         assert!(!is_builtin("senja-kudus-abc123"));
+    }
+
+    #[test]
+    fn infer_type_covers_extended_formats() {
+        for ext in ["mp4", "webm", "mkv", "mov", "avi", "m4v", "ts", "wmv", "MP4"] {
+            assert_eq!(infer_type(ext), "Video", "{ext}");
+        }
+        for ext in ["gif", "apng"] {
+            assert_eq!(infer_type(ext), "GIF", "{ext}");
+        }
+        for ext in ["png", "jpg", "jpeg", "webp", "bmp", "avif"] {
+            assert_eq!(infer_type(ext), "Image", "{ext}");
+        }
+        for ext in ["html", "htm", "url", "URL"] {
+            assert_eq!(infer_type(ext), "Web", "{ext}");
+        }
+        for ext in ["wgsl", "glsl", "frag"] {
+            assert_eq!(infer_type(ext), "Shader", "{ext}");
+        }
+        for ext in PLAIN_EXTS {
+            assert!(ext == ext.to_ascii_lowercase());
+        }
     }
 
     #[test]
