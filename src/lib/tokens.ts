@@ -51,6 +51,7 @@ export function applyTokens(cfg: Pick<Config, 'theme' | 'accent' | 'radius' | 's
   root.setProperty('--aw-radius-pill', `${tokens.radius.pill}px`);
   root.setProperty('--aw-radius-window', `${tokens.radius.window}px`);
   root.setProperty('--aw-shadow-card', shadowFor(cfg.shadow));
+  root.setProperty('--aw-shadow-inset', cfg.shadow === 'Off' ? '0 0 0 rgba(0,0,0,0)' : tokens.shadow.softInset);
   root.setProperty('--aw-card-opacity', String(Math.min(100, Math.max(60, cfg.cardOpacity)) / 100));
   root.setProperty('--aw-space', `${tokens.spacing}px`);
   document.documentElement.dataset.theme = resolved;
