@@ -69,3 +69,10 @@ export function getWeatherKudus(): Promise<InvokeResult<WeatherKudus>> {
 export function generateShader(prompt: string): Promise<InvokeResult<GeneratedShader>> {
   return tryInvoke<GeneratedShader>('generate_shader', { prompt });
 }
+
+export function browsePlatform(source: string, query: string): Promise<InvokeResult<{ items: import('./types').PlatformItem[] }>> {
+  return tryInvoke('browse_platform', { source, query });
+}
+export function importImage(url: string): Promise<InvokeResult<Wallpaper>> {
+  return tryInvoke('import_image', { url });
+}
