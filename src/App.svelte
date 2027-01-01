@@ -1,14 +1,37 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { config, configReady, loadConfig, saveConfig } from './lib/store';
+  import { config, loadConfig, restoreWallpaper } from './lib/store';
   import { applyTokens } from './lib/tokens';
-  import { stagger } from './lib/physics';
+  import type { Route } from './lib/nav';
+  import FloatingTab from './components/FloatingTab.svelte';
+  import BottomBar from './components/BottomBar.svelte';
+  import Sidebar from './components/Sidebar.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
+  import Icon from './components/Icon.svelte';
+  import Gallery from './routes/Gallery.svelte';
+  import GalleryLocal from './routes/GalleryLocal.svelte';
+  import Stats from './routes/Stats.svelte';
+  import Settings from './routes/Settings.svelte';
 
-  let saving = $state(false);
-  let savedAt = $state('');
+  let route = $state<Route>('Gallery');
+  let paletteOpen = $state(false);
+  let hint = $state('Ctrl K');
 
-  onMount(async () => {
-    await loadConfig();
+  onMount(() => {
+    void loadConfig().then(restoreWallpaper);
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) hint = '⌘ K';
+    // Tray menu "Settings" sends a navigate event.
+    let unlisten: (() => void) | undefined;
+    import('@tauri-apps/api/event')
+      .then((m) =>
+        m.listen<string>('navigate', (e) => {
+          const r = e.payload;
+          if (r === 'Gallery' || r === 'GalleryLocal' || r === 'Stats' || r === 'Settings') route = r;
+        })
+      )
+      .then((fn) => (unlisten = fn))
+      .catch(() => {});
+    return () => unlisten?.();
   });
 
   // Tokens follow the config; Auto also reacts to OS theme changes.
@@ -20,171 +43,170 @@
     return () => mq.removeEventListener('change', onChange);
   });
 
-  async function onSave() {
-    saving = true;
-    await saveConfig({ ...$config });
-    savedAt = new Date().toLocaleTimeString();
-    saving = false;
+  function onKey(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      paletteOpen = !paletteOpen;
+    }
   }
-
-  const first = stagger(0);
-  const second = stagger(1);
 </script>
 
-<div class="window" data-tauri-drag-region>
-  <header data-tauri-drag-region>
-    <span class="mark" aria-hidden="true"></span>
-    <span class="title">AuraWall</span>
+<svelte:window onkeydown={onKey} />
+
+<div class="window">
+  <header class="topbar" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region>
+      <img src="/icons/aurawall-512.png" alt="" width="22" height="22" draggable="false" />
+      <span class="name">AuraWall</span>
+    </div>
+    <button
+      type="button"
+      class="cmdk"
+      aria-label="Open command palette"
+      aria-keyshortcuts="Control+K Meta+K"
+      onclick={() => (paletteOpen = true)}
+    >
+      <Icon name="search" size={14} />
+      <span class="cmdk-text">Search or run a command</span>
+      <kbd>{hint}</kbd>
+    </button>
   </header>
 
-  <main>
-    <p class="lead" data-tauri-drag-region>Step 1 — foundation is wired: Tauri + Svelte + SQLite + config.</p>
-
-    {#if $configReady}
-      <section class="card" style={`animation-delay:${first.delay}ms`}>
-        <div class="row"><span>Mode</span><b>{$config.mode}</b></div>
-        <div class="row"><span>Theme</span><b>{$config.theme}</b></div>
-        <div class="row">
-          <span>Accent</span>
-          <span class="swatch-wrap"><i class="swatch" style={`background:${$config.accent}`}></i><b>{$config.accent}</b></span>
-        </div>
-        <div class="row"><span>Radius</span><b>{$config.radius}px</b></div>
-        <div class="row"><span>Companion token</span><b>{$config.companionToken}</b></div>
-      </section>
-
-      <section class="card actions" style={`animation-delay:${second.delay}ms`}>
-        <button onclick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Save config'}</button>
-        {#if savedAt}
-          <span class="saved">Saved at {savedAt}</span>
-        {/if}
-      </section>
+  <div class="stage">
+    {#if $config.layoutPreset !== 'iOS'}
+      <div class="side">
+        <Sidebar {route} preset={$config.layoutPreset} onselect={(r) => (route = r)} />
+      </div>
     {/if}
-  </main>
+
+    <main class="content">
+      {#if route === 'Gallery'}
+        <Gallery />
+      {:else if route === 'GalleryLocal'}
+        <GalleryLocal />
+      {:else if route === 'Stats'}
+        <Stats />
+      {:else}
+        <Settings />
+      {/if}
+    </main>
+
+    <FloatingTab {route} onselect={(r) => (route = r)} />
+    <BottomBar />
+    <CommandPalette bind:open={paletteOpen} onNavigate={(r) => (route = r)} />
+  </div>
 </div>
 
 <style>
   .window {
+    position: relative;
     height: 100%;
-    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     border-radius: var(--aw-radius-window, 24px);
     background: var(--aw-bg);
     color: var(--aw-text);
-    box-shadow: var(--aw-shadow-card), var(--aw-shadow-inset);
+    box-shadow: var(--aw-shadow-card), var(--aw-shadow-inset, inset 0 1px 0 rgba(255, 255, 255, 0.8));
     overflow: hidden;
     user-select: none;
   }
 
-  header {
+  .topbar {
+    height: 44px;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: calc(var(--aw-space, 8px) * 1.5);
-    padding: calc(var(--aw-space, 8px) * 2) calc(var(--aw-space, 8px) * 3);
-  }
-
-  .mark {
-    width: 18px;
-    height: 18px;
-    border-radius: 6px;
-    background: var(--aw-accent);
-  }
-
-  .title {
-    font-weight: 600;
-    letter-spacing: -0.5px;
-    font-size: 16px;
-  }
-
-  main {
-    flex: 1;
-    padding: 0 calc(var(--aw-space, 8px) * 3) calc(var(--aw-space, 8px) * 3);
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--aw-space, 8px) * 2);
-    overflow: auto;
-  }
-
-  .lead {
-    margin: 0;
-    font-size: 14px;
-    opacity: 0.7;
-  }
-
-  .card {
-    background: color-mix(in srgb, var(--aw-card) calc(var(--aw-card-opacity, 1) * 100%), transparent);
-    border-radius: var(--aw-radius-card, 20px);
-    box-shadow: var(--aw-shadow-card);
-    padding: calc(var(--aw-space, 8px) * 2.5) calc(var(--aw-space, 8px) * 3);
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--aw-space, 8px) * 1.5);
-    animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
-
-  .row {
-    display: flex;
     justify-content: space-between;
-    align-items: center;
-    font-size: 14px;
+    gap: 12px;
+    padding: 0 12px 0 14px;
   }
 
-  .row span:first-child {
-    opacity: 0.65;
-  }
-
-  b {
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .swatch-wrap {
-    display: inline-flex;
+  .brand {
+    display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
   }
 
-  .swatch {
-    width: 14px;
-    height: 14px;
-    border-radius: 999px;
-    display: inline-block;
+  .brand img {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: block;
   }
 
-  .actions {
-    flex-direction: row;
-    align-items: center;
-    gap: 12px;
-  }
-
-  button {
-    border: 0;
-    border-radius: var(--aw-radius-button, 14px);
-    padding: 10px 18px;
-    background: var(--aw-accent);
-    color: #fff;
+  .name {
+    font-size: 15px;
     font-weight: 600;
-    font-size: 14px;
+    letter-spacing: -0.5px;
+    white-space: nowrap;
+  }
+
+  .cmdk {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 7px 0 10px;
+    border: 0;
+    border-radius: var(--aw-radius-pill, 999px);
+    background: color-mix(in srgb, var(--aw-text) 6%, transparent);
+    color: color-mix(in srgb, var(--aw-text) 62%, transparent);
+    font-size: 12px;
     cursor: pointer;
   }
 
-  button:disabled {
-    opacity: 0.6;
+  .cmdk:hover {
+    background: color-mix(in srgb, var(--aw-text) 10%, transparent);
+    color: var(--aw-text);
   }
 
-  .saved {
-    font-size: 13px;
-    opacity: 0.7;
+  .cmdk kbd {
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--aw-card) 80%, transparent);
+    color: color-mix(in srgb, var(--aw-text) 70%, transparent);
+    white-space: nowrap;
   }
 
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(16px);
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .side {
+    display: flex;
+    flex-shrink: 0;
+    min-height: 0;
+  }
+
+  .content {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 64px 16px 78px;
+  }
+
+  @media (max-width: 720px) {
+    .side {
+      display: none;
     }
-    to {
-      opacity: 1;
-      transform: none;
+
+    .content {
+      padding: 62px 12px 74px;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .cmdk-text {
+      display: none;
     }
   }
 </style>
