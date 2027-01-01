@@ -6,6 +6,7 @@
   import { SpringValue } from '../lib/spring.svelte';
   import { formatFPS, formatMB, thumbUrl } from '../lib/utils';
   import Icon from './Icon.svelte';
+  import Preview from './Preview.svelte';
 
   let {
     w,
@@ -113,7 +114,9 @@
         ondblclick={() => doApply()}
       ></button>
       <div class="thumb">
-        {#if thumb}
+        {#if hovering && w.builtin}
+          <Preview id={w.id} label={w.name} />
+        {:else if thumb}
           <img src={thumb} alt={`${w.name} preview`} draggable="false" loading="lazy" />
         {/if}
         <span class="light" style={`--lx:${lightX}%; --ly:${lightY}%`} aria-hidden="true"></span>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { activeWallpaper, config, paused, togglePause, wallpaperStatus } from '../lib/store';
   import { magnetic } from '../lib/physics';
   import { SpringValue } from '../lib/spring.svelte';
@@ -8,6 +8,53 @@
   const magX = new SpringValue(0, { stiffness: 250, damping: 22 });
   const magY = new SpringValue(0, { stiffness: 250, damping: 22 });
   let root: HTMLDivElement;
+  let dx = $state(0);
+  let dy = $state(0);
+  let drag: { sx: number; sy: number; ox: number; oy: number } | null = null;
+
+  onMount(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('aw.bottombar') || 'null');
+      if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
+        dx = s.x;
+        dy = s.y;
+      }
+    } catch {
+      /* ignore corrupt saved position */
+    }
+  });
+
+  function dragDown(e: PointerEvent) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    drag = { sx: e.clientX, sy: e.clientY, ox: dx, oy: dy };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!drag || !root) return;
+    const p = root.offsetParent as HTMLElement | null;
+    const pr = p?.getBoundingClientRect();
+    let nx = drag.ox + e.clientX - drag.sx;
+    let ny = drag.oy + e.clientY - drag.sy;
+    if (pr) {
+      const maxX = Math.max(0, (pr.width - root.offsetWidth) / 2 - 8);
+      const minY = -(pr.height - root.offsetHeight - 12 - 8);
+      nx = Math.max(-maxX, Math.min(maxX, nx));
+      ny = Math.max(minY, Math.min(8, ny));
+    }
+    dx = nx;
+    dy = ny;
+  }
+
+  function dragUp() {
+    if (!drag) return;
+    drag = null;
+    try {
+      localStorage.setItem('aw.bottombar', JSON.stringify({ x: dx, y: dy }));
+    } catch {
+      /* storage unavailable */
+    }
+  }
 
   const gpuPct = $derived(Math.min(100, (($activeWallpaper?.gpuUsage ?? 0) / 15) * 100));
 
@@ -47,7 +94,11 @@
 <div
   class="bottom-bar"
   bind:this={root}
-  style={`transform: translate3d(calc(-50% + ${magX.value}px), ${magY.value}px, 0)`}
+  style={`transform: translate3d(calc(-50% + ${dx + magX.value}px), ${dy + magY.value}px, 0)`}
+  onpointerdown={dragDown}
+  onpointermove={dragMove}
+  onpointerup={dragUp}
+  onpointercancel={dragUp}
 >
   <button
     type="button"
@@ -114,6 +165,8 @@
     box-shadow: var(--aw-shadow-card), var(--aw-shadow-inset, inset 0 1px 0 rgba(255, 255, 255, 0.8));
     white-space: nowrap;
     will-change: transform;
+    touch-action: none;
+    cursor: grab;
   }
 
   .play {

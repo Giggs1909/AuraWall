@@ -37,3 +37,10 @@ input {
   outline: 2px solid var(--aw-accent, #ff6b2c);
   outline-offset: 2px;
 }
+
+.preview-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
