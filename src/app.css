@@ -2,6 +2,12 @@
   color-scheme: light dark;
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html,
 body {
   margin: 0;
@@ -9,8 +15,25 @@ body {
   background: transparent;
   overflow: hidden;
   font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
 }
 
 #app {
   height: 100%;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+input {
+  user-select: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--aw-accent, #ff6b2c);
+  outline-offset: 2px;
 }
