@@ -7,6 +7,7 @@ mod config;
 mod db;
 mod engine;
 mod placeholder;
+mod platforms;
 mod smart_pause;
 mod tray;
 mod wallpapers;
@@ -88,7 +89,9 @@ fn main() {
             commands::import_backup,
             commands::start_companion,
             commands::stop_companion,
-            commands::get_weather_kudus
+            commands::get_weather_kudus,
+            commands::browse_platform,
+            commands::import_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running AuraWall");
