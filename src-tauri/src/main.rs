@@ -1,8 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cleanup;
 mod commands;
 mod config;
 mod db;
+mod engine;
+mod tray;
 
 use tauri::Manager;
 
@@ -24,6 +27,10 @@ fn fit_window_to_monitor(window: &tauri::WebviewWindow) {
 }
 
 fn main() {
+    // MSI uninstall custom action: restore wallpaper + clean up, then exit headless.
+    if cleanup::handle_cli() {
+        return;
+    }
     let dir = config::app_dir();
     if let Err(e) = db::init(&dir) {
         eprintln!("aurawall: db init failed: {e}");
@@ -31,14 +38,38 @@ fn main() {
 
     tauri::Builder::default()
         .setup(|app| {
+            cleanup::remember_original_wallpaper();
+            cleanup::ensure_autostart();
+            tray::setup(app);
             if let Some(win) = app.get_webview_window("main") {
                 fit_window_to_monitor(&win);
+            }
+            // Dev-only smoke hook: AURAWALL_AUTOAPPLY=<id>[,<next id>...] applies wallpapers
+            // (with a pause/resume round-trip between them) once the app is up.
+            #[cfg(debug_assertions)]
+            if let Ok(ids) = std::env::var("AURAWALL_AUTOAPPLY") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    for (i, id) in ids.split(',').map(str::trim).filter(|s| !s.is_empty()).enumerate() {
+                        if i > 0 {
+                            eprintln!("aurawall: auto pause -> {:?}", crate::engine::pause());
+                            eprintln!("aurawall: auto resume -> {:?}", crate::engine::resume());
+                        }
+                        eprintln!("aurawall: auto apply '{id}' -> {:?}", crate::engine::apply(id));
+                        std::thread::sleep(std::time::Duration::from_millis(3000));
+                    }
+                });
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::load_config,
-            commands::save_config
+            commands::save_config,
+            commands::apply_wallpaper,
+            commands::pause_wallpaper,
+            commands::resume_wallpaper,
+            commands::generate_shader,
+            commands::uninstall_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running AuraWall");
