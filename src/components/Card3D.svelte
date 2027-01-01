@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { Wallpaper } from '../lib/types';
-  import { config, toggleFavorite, applyWallpaper, activeWallpaperId } from '../lib/store';
+  import { config, toggleFavorite, applyWallpaper, activeWallpaperId, optimizeProgress } from '../lib/store';
   import { stagger } from '../lib/physics';
   import { SpringValue } from '../lib/spring.svelte';
-  import { formatFPS, formatMB } from '../lib/utils';
+  import { formatFPS, formatMB, thumbUrl } from '../lib/utils';
   import Icon from './Icon.svelte';
 
   let {
@@ -36,6 +36,9 @@
   });
   const entrance = $derived($config.animation !== 'Off');
   const rise = $derived(stagger(index));
+  const thumb = $derived(thumbUrl(w.thumbnailPath));
+  const opt = $derived($optimizeProgress[w.id] ?? null);
+  const optPercent = $derived(opt ? Math.min(100, Math.max(0, opt.percent)) : 0);
 
   function motionOn() {
     return $config.animation !== 'Off';
@@ -110,9 +113,23 @@
         ondblclick={() => doApply()}
       ></button>
       <div class="thumb">
-        <img src={w.thumbnailPath} alt={`${w.name} preview`} draggable="false" loading="lazy" />
+        {#if thumb}
+          <img src={thumb} alt={`${w.name} preview`} draggable="false" loading="lazy" />
+        {/if}
         <span class="light" style={`--lx:${lightX}%; --ly:${lightY}%`} aria-hidden="true"></span>
         <span class="badge">{resLabel} • {w.fps} FPS • GPU {w.gpuUsage}%</span>
+        {#if opt}
+          <div class="opt" class:err={opt.status === 'error'} class:done={opt.status === 'done'}>
+            <span class="opt-track" aria-hidden="true"><i style={`width:${optPercent}%`}></i></span>
+            <span class="opt-label">
+              {opt.status === 'running'
+                ? `Optimizing ${Math.round(optPercent)}%`
+                : opt.status === 'done'
+                  ? 'Optimized'
+                  : opt.message || 'Optimize failed'}
+            </span>
+          </div>
+        {/if}
         <button
           type="button"
           class="fav"
@@ -273,6 +290,55 @@
     font-size: 11px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .opt {
+    position: absolute;
+    z-index: 2;
+    top: 8px;
+    left: 8px;
+    max-width: calc(100% - 56px);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 8px 5px;
+    border-radius: 10px;
+    background: rgba(15, 15, 18, 0.72);
+    color: #f5f5f7;
+    font-size: 10.5px;
+    font-weight: 500;
+    pointer-events: none;
+  }
+
+  .opt-track {
+    display: block;
+    width: 74px;
+    max-width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    overflow: hidden;
+  }
+
+  .opt-track i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--aw-accent);
+  }
+
+  .opt.err .opt-track i {
+    background: #d94848;
+  }
+
+  .opt.done .opt-track i {
+    background: #3bb273;
+  }
+
+  .opt-label {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
