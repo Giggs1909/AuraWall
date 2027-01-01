@@ -135,11 +135,6 @@
     dragMoved = false;
     suppressClick = false;
     drag = { sx: e.clientX, sy: e.clientY, ox: x.value, oy: y.value };
-    try {
-      root.setPointerCapture?.(e.pointerId);
-    } catch {
-      /* pointer already released */
-    }
   }
 
   function onPointerMove(e: PointerEvent) {
@@ -150,6 +145,11 @@
     dragMoved = true;
     dragging = true;
     suppressClick = true;
+    try {
+      root.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* pointer already released */
+    }
     const p = root.offsetParent as HTMLElement | null;
     if (!p) return;
     const pr = p.getBoundingClientRect();
@@ -173,27 +173,17 @@
     const p = root.offsetParent as HTMLElement | null;
     if (!p) return;
     const pr = p.getBoundingClientRect();
-    const cx = x.value + root.offsetWidth / 2;
-    const cy = y.value + root.offsetHeight / 2;
+    // Free-floating like a macOS/iOS bar: stay exactly where dropped (clamped to the window).
     const w = root.offsetWidth;
     const h = root.offsetHeight;
-    const gap: Record<Dock, number> = {
-      top: y.value,
-      bottom: pr.height - (y.value + h),
-      left: x.value,
-      right: pr.width - (x.value + w)
+    free = {
+      x: clamp(x.value, 0, Math.max(0, pr.width - w)),
+      y: clamp(y.value, 0, Math.max(0, pr.height - h))
     };
-    // Magnetic snap 20px: dock only when dropped near an edge, otherwise stay where dropped.
-    const nearest = (Object.keys(gap) as Dock[]).reduce((a, b) => (gap[b] < gap[a] ? b : a));
-    if (gap[nearest] <= 20) {
-      dock = nearest;
-      free = null;
-      void place(true);
-    } else {
-      free = {
-        x: clamp(x.value, 0, Math.max(0, pr.width - w)),
-        y: clamp(y.value, 0, Math.max(0, pr.height - h))
-      };
+    try {
+      localStorage.setItem('aw.floatingtab', JSON.stringify(free));
+    } catch {
+      /* storage unavailable */
     }
     setTimeout(() => (suppressClick = false), 0);
   }
@@ -222,6 +212,12 @@
   }
 
   onMount(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('aw.floatingtab') || 'null');
+      if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) free = { x: s.x, y: s.y };
+    } catch {
+      /* storage unavailable or corrupt */
+    }
     void place(false);
   });
 
