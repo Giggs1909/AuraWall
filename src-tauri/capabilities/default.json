@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for the AuraWall main window",
-  "windows": ["main"],
+  "windows": ["main", "wallpaper-view"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
