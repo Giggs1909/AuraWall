@@ -1,0 +1,47 @@
+name: Build Windows MSI
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-msi:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Generate icons
+        shell: powershell
+        run: ./scripts/make-icons.ps1
+
+      - run: npm install --no-audit --no-fund
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: npm run tauri
+          tagName: v__VERSION__
+          releaseName: 'AuraWall v__VERSION__'
+          releaseBody: 'Windows installer (MSI, x64) for AuraWall.'
+          releaseDraft: true
+          prerelease: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurawall-msi
+          path: src-tauri/target/release/bundle/msi/*.msi
