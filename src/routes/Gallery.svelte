@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { wallpapers, upsertWallpaper, applyWallpaper } from '../lib/store';
-  import { importFile, importLink, generateShader, type GeneratedShader } from '../lib/api';
+  import { importFile, importLink, importImage, browsePlatform, generateShader, type GeneratedShader, type PlatformItem } from '../lib/api';
   import { inTauri } from '../lib/tauri';
   import Card3D from '../components/Card3D.svelte';
   import PanelDetail from '../components/PanelDetail.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import Icon from '../components/Icon.svelte';
 
-  type ToolPanel = 'import' | 'link' | 'ai' | null;
+  type ToolPanel = 'import' | 'link' | 'platforms' | 'ai' | null;
 
   let query = $state('');
   let favOnly = $state(false);
@@ -35,6 +35,56 @@
   let aiErr = $state(false);
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let platSource = $state('wallhaven');
+  let platQuery = $state('');
+  let platBusy = $state(false);
+  let platItems = $state<PlatformItem[]>([]);
+  let platMsg = $state('');
+  let platErr = $state(false);
+  let platBusyId = $state('');
+
+  async function doBrowse() {
+    if (platBusy) return;
+    platBusy = true;
+    platErr = false;
+    platMsg = '';
+    const r = await browsePlatform(platSource, platQuery);
+    platBusy = false;
+    if (!r.ok) {
+      platErr = true;
+      platMsg = r.error || 'Browse failed.';
+      return;
+    }
+    if (!r.tauri) {
+      platMsg = 'Platform browsing runs in the desktop app.';
+      return;
+    }
+    platItems = r.value?.items ?? [];
+    if (!platItems.length) platMsg = 'No results, try another keyword.';
+  }
+
+  async function doImportPlatform(item: PlatformItem) {
+    if (platBusyId) return;
+    platBusyId = item.id;
+    platErr = false;
+    platMsg = '';
+    const r = item.kind === 'Image' ? await importImage(item.url) : await importLink(item.url);
+    platBusyId = '';
+    if (!r.ok) {
+      platErr = true;
+      platMsg = r.error || 'Import failed.';
+      return;
+    }
+    if (!r.tauri) {
+      platMsg = 'Platform import runs in the desktop app.';
+      return;
+    }
+    if (r.value) {
+      upsertWallpaper(r.value);
+      platMsg = `Imported ${r.value.name}.`;
+    }
+  }
 
   const list = $derived(
     $wallpapers.filter((w) => {
@@ -240,6 +290,16 @@
     <button
       type="button"
       class="act"
+      class:on={panel === 'platforms'}
+      aria-expanded={panel === 'platforms'}
+      onclick={() => togglePanel('platforms')}
+    >
+      <Icon name="layers" size={14} />
+      <span>Platforms</span>
+    </button>
+    <button
+      type="button"
+      class="act"
       class:on={panel === 'link'}
       aria-expanded={panel === 'link'}
       onclick={() => togglePanel('link')}
@@ -319,6 +379,57 @@
       <p class="tool-hint">YouTube, TikTok or Shadertoy links are downloaded by the desktop backend.</p>
       {#if linkMsg}
         <p class="tool-msg" class:err={linkErr} role={linkErr ? 'alert' : 'status'}>{linkMsg}</p>
+      {/if}
+    </div>
+  {/if}
+
+  {#if panel === 'platforms'}
+    <div class="tool card">
+      <form
+        class="tool-row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void doBrowse();
+        }}
+      >
+        <label class="tool-field plat-src">
+          <span>Platform</span>
+          <select aria-label="Wallpaper platform" bind:value={platSource}>
+            <option value="wallhaven">Wallhaven (images)</option>
+            <option value="reddit">Reddit r/LivingBackgrounds</option>
+            <option value="youtube">YouTube (yt-dlp)</option>
+          </select>
+        </label>
+        <label class="tool-field">
+          <span>Search</span>
+          <input type="text" placeholder="e.g. rain city, aurora, fire" aria-label="Search platform" bind:value={platQuery} />
+        </label>
+        <button type="submit" class="tool-btn" disabled={platBusy}>{platBusy ? 'Searching.' : 'Browse'}</button>
+      </form>
+      <p class="tool-hint">Fetch live wallpapers from public platforms, then import straight into AuraWall.</p>
+      {#if platMsg}
+        <p class="tool-msg" class:err={platErr} role={platErr ? 'alert' : 'status'}>{platMsg}</p>
+      {/if}
+      {#if platItems.length}
+        <div class="plat-grid">
+          {#each platItems as item (item.source + item.id)}
+            <div class="plat-item">
+              <img src={item.thumb} alt={item.title} loading="lazy" referrerpolicy="no-referrer" />
+              <div class="plat-meta">
+                <span class="plat-title" title={item.title}>{item.title}</span>
+                <span class="plat-kind">{item.kind}{item.resolution ? ` · ${item.resolution}` : ''}</span>
+              </div>
+              <button
+                type="button"
+                class="tool-btn"
+                disabled={platBusyId === item.id}
+                onclick={() => doImportPlatform(item)}
+              >
+                {platBusyId === item.id ? 'Importing.' : 'Import'}
+              </button>
+            </div>
+          {/each}
+        </div>
       {/if}
     </div>
   {/if}
@@ -787,4 +898,11 @@
       gap: 10px;
     }
   }
-</style>
+  .plat-src { max-width: 200px; }
+  .tool-field select { height: 34px; border-radius: var(--aw-radius-button, 14px); border: 1px solid color-mix(in srgb, var(--aw-text) 14%, transparent); background: var(--aw-card); padding: 0 10px; color: var(--aw-text); }
+  .plat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+  .plat-item { display: flex; flex-direction: column; gap: 6px; border-radius: var(--aw-radius-card, 20px); background: color-mix(in srgb, var(--aw-text) 4%, transparent); padding: 8px; min-width: 0; }
+  .plat-item img { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: calc(var(--aw-radius-card, 20px) - 8px); display: block; background: color-mix(in srgb, var(--aw-text) 8%, transparent); }
+  .plat-meta { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+  .plat-title { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plat-kind { font-size: 11px; opacity: 0.65; }</style>
