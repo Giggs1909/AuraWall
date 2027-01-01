@@ -12,7 +12,16 @@
     ShadowLevel,
     ThemeMode
   } from '../lib/types';
-  import { config, setConfig } from '../lib/store';
+  import {
+    companion,
+    config,
+    loadConfig,
+    setConfig,
+    startCompanionServer,
+    stopCompanionServer
+  } from '../lib/store';
+  import { exportBackup, exportTheme, getWeatherKudus, importBackup, importTheme } from '../lib/api';
+  import { APP_VERSION } from '../lib/version';
   import { inTauri, tryInvoke } from '../lib/tauri';
   import Segmented from '../components/Segmented.svelte';
   import SliderSpring from '../components/SliderSpring.svelte';
@@ -129,6 +138,180 @@
       console.error('clipboard failed', e);
     }
   }
+
+  // Theme & backup
+  type ImportKind = 'theme' | 'backup';
+  let ioBusy = $state(false);
+  let ioMsg = $state('');
+  let ioErr = $state(false);
+  let importKind = $state<ImportKind | null>(null);
+  let importPath = $state('');
+
+  function setIo(msg: string, err = false) {
+    ioMsg = msg;
+    ioErr = err;
+  }
+
+  async function onExport(kind: ImportKind) {
+    if (ioBusy) return;
+    ioBusy = true;
+    ioMsg = '';
+    const r = kind === 'theme' ? await exportTheme() : await exportBackup();
+    ioBusy = false;
+    const label = kind === 'theme' ? 'Theme' : 'Backup';
+    if (!r.ok) {
+      setIo(r.error || `${label} export failed.`, true);
+      return;
+    }
+    if (!r.tauri) {
+      setIo('Export runs in the desktop app.');
+      return;
+    }
+    setIo(r.value ? `${label} exported to ${r.value}` : `${label} exported.`);
+  }
+
+  function openImport(kind: ImportKind) {
+    importKind = importKind === kind ? null : kind;
+    importPath = '';
+    ioMsg = '';
+  }
+
+  async function onImport() {
+    const path = importPath.trim().replace(/^"|"$/g, '');
+    const kind = importKind;
+    if (!kind || !path || ioBusy) return;
+    ioBusy = true;
+    ioMsg = '';
+    const r = kind === 'theme' ? await importTheme(path) : await importBackup(path);
+    const label = kind === 'theme' ? 'Theme' : 'Backup';
+    if (!r.ok) {
+      ioBusy = false;
+      setIo(r.error || `${label} import failed.`, true);
+      return;
+    }
+    if (!r.tauri) {
+      ioBusy = false;
+      setIo('Import runs in the desktop app.');
+      return;
+    }
+    await loadConfig();
+    ioBusy = false;
+    importKind = null;
+    importPath = '';
+    setIo(`${label} imported from ${path}`);
+  }
+
+  // Phone companion
+  let compBusy = $state(false);
+  let compErr = $state('');
+
+  async function startComp() {
+    if (compBusy) return;
+    compBusy = true;
+    compErr = '';
+    const r = await startCompanionServer();
+    compBusy = false;
+    if (!r.ok) {
+      compErr = r.error || 'Could not start companion.';
+      return;
+    }
+    if (!r.tauri) {
+      compErr = 'Phone companion runs in the desktop app.';
+      return;
+    }
+    if (!r.started) compErr = 'Companion started but returned no address.';
+  }
+
+  async function stopComp() {
+    if (compBusy) return;
+    compBusy = true;
+    compErr = '';
+    const r = await stopCompanionServer();
+    compBusy = false;
+    if (!r.ok) compErr = r.error || 'Could not stop companion.';
+    else if (!r.tauri) compErr = 'Phone companion runs in the desktop app.';
+  }
+
+  // Weather
+  let weatherBusy = $state(false);
+  let weatherPct = $state<number | null>(null);
+  let weatherMsg = $state('');
+  let weatherErr = $state(false);
+
+  async function refreshWeather() {
+    if (weatherBusy) return;
+    weatherBusy = true;
+    weatherErr = false;
+    weatherMsg = '';
+    const r = await getWeatherKudus();
+    weatherBusy = false;
+    if (!r.ok) {
+      weatherErr = true;
+      weatherMsg = r.error || 'Weather request failed.';
+      return;
+    }
+    if (!r.tauri) {
+      weatherMsg = 'Weather runs in the desktop app.';
+      return;
+    }
+    if (!r.value || typeof r.value.precipitation !== 'number') {
+      weatherErr = true;
+      weatherMsg = 'Weather response was empty.';
+      return;
+    }
+    const p = Math.min(1, Math.max(0, r.value.precipitation));
+    weatherPct = Math.round(p * 100);
+  }
+
+  // Updates
+  interface ReleaseInfo {
+    tag_name?: string;
+    html_url?: string;
+  }
+  const REPO_RELEASES = 'https://api.github.com/repos/Giggs1909/AuraWall/releases/latest';
+  const RELEASES_PAGE = 'https://github.com/Giggs1909/AuraWall/releases/latest';
+  let updateBusy = $state(false);
+  let updateMsg = $state('');
+  let updateErr = $state(false);
+  let updateUrl = $state('');
+
+  function isNewerVersion(remote: string, current: string): boolean {
+    const parse = (v: string) => v.replace(/^v/i, '').split(/[.+-]/).map((n) => parseInt(n, 10) || 0);
+    const a = parse(remote);
+    const b = parse(current);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const x = a[i] ?? 0;
+      const y = b[i] ?? 0;
+      if (x !== y) return x > y;
+    }
+    return false;
+  }
+
+  async function checkUpdate() {
+    if (updateBusy) return;
+    updateBusy = true;
+    updateErr = false;
+    updateMsg = '';
+    updateUrl = '';
+    try {
+      const res = await fetch(REPO_RELEASES, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) throw new Error(`GitHub API returned ${res.status}`);
+      const data = (await res.json()) as ReleaseInfo;
+      const tag = (data.tag_name || '').trim();
+      if (!tag) throw new Error('Latest release has no tag.');
+      if (isNewerVersion(tag, APP_VERSION)) {
+        updateUrl = data.html_url || RELEASES_PAGE;
+        updateMsg = `Update available: ${tag}`;
+      } else {
+        updateMsg = `Up to date (${APP_VERSION}).`;
+      }
+    } catch (e) {
+      updateErr = true;
+      updateMsg = e instanceof Error ? e.message : String(e);
+    } finally {
+      updateBusy = false;
+    }
+  }
 </script>
 
 <section class="route">
@@ -232,6 +415,82 @@
           <Segmented options={FONTS} value={$config.font} label="Font" onSelect={(v) => apply({ font: v as FontChoice })} />
         </div>
       </section>
+
+      <section class="card">
+        <h2>Theme &amp; backup</h2>
+        <p class="hint">Export or restore theme tokens and a full backup file.</p>
+        <div class="btn-row">
+          <button type="button" class="copy" disabled={ioBusy} onclick={() => onExport('theme')}>
+            <Icon name="layers" size={13} />
+            <span>Export theme</span>
+          </button>
+          <button
+            type="button"
+            class="copy"
+            class:done={importKind === 'theme'}
+            aria-expanded={importKind === 'theme'}
+            disabled={ioBusy}
+            onclick={() => openImport('theme')}
+          >
+            <span>Import theme</span>
+          </button>
+          <button type="button" class="copy" disabled={ioBusy} onclick={() => onExport('backup')}>
+            <Icon name="layers" size={13} />
+            <span>Export backup</span>
+          </button>
+          <button
+            type="button"
+            class="copy"
+            class:done={importKind === 'backup'}
+            aria-expanded={importKind === 'backup'}
+            disabled={ioBusy}
+            onclick={() => openImport('backup')}
+          >
+            <span>Import backup</span>
+          </button>
+        </div>
+        {#if importKind}
+          <form
+            class="gen"
+            onsubmit={(e) => {
+              e.preventDefault();
+              void onImport();
+            }}
+          >
+            <input
+              type="text"
+              placeholder={importKind === 'theme' ? 'Path to theme file' : 'Path to backup file'}
+              aria-label={importKind === 'theme' ? 'Theme file path' : 'Backup file path'}
+              bind:value={importPath}
+            />
+            <button type="submit" class="copy" disabled={ioBusy || !importPath.trim()}>
+              {ioBusy ? 'Importing…' : importKind === 'theme' ? 'Import theme' : 'Import backup'}
+            </button>
+          </form>
+        {/if}
+        {#if ioMsg}
+          <p class="gen-out" class:err={ioErr} role={ioErr ? 'alert' : 'status'}>{ioMsg}</p>
+        {/if}
+      </section>
+
+      <section class="card">
+        <h2>Weather</h2>
+        <div class="row">
+          <div class="row-label">
+            <span>Kudus precipitation</span>
+            <small>{weatherPct === null ? 'Not fetched yet · used by the Weather widget' : `${weatherPct}% chance of rain`}</small>
+          </div>
+          <button type="button" class="copy" disabled={weatherBusy} onclick={refreshWeather}>
+            {weatherBusy ? 'Refreshing…' : 'Refresh weather'}
+          </button>
+        </div>
+        {#if weatherPct !== null}
+          <div class="weather-bar" aria-hidden="true"><i style={`width:${weatherPct}%`}></i></div>
+        {/if}
+        {#if weatherMsg}
+          <p class="gen-out" class:err={weatherErr} role={weatherErr ? 'alert' : 'status'}>{weatherMsg}</p>
+        {/if}
+      </section>
     </div>
 
     <div class="col">
@@ -284,17 +543,49 @@
         <h2>Phone companion</h2>
         <div class="row">
           <div class="row-label">
-            <span>Companion token</span>
-            <small>Local server 127.0.0.1:47831 · LAN only · 6 digits</small>
+            <span>Companion server</span>
+            <small>
+              {$companion ? 'Running · LAN only · 6-digit token' : 'Stopped · local server 127.0.0.1:47831'}
+            </small>
           </div>
-          <div class="token-wrap">
-            <code class="token">{$config.companionToken}</code>
-            <button type="button" class="copy" class:done={copied} onclick={copyToken}>
-              <Icon name={copied ? 'check' : 'layers'} size={13} />
-              <span>{copied ? 'Copied' : 'Copy'}</span>
+          {#if $companion}
+            <button type="button" class="ghost" disabled={compBusy} onclick={stopComp}>
+              {compBusy ? 'Stopping…' : 'Stop'}
             </button>
-          </div>
+          {:else}
+            <button type="button" class="copy" disabled={compBusy} onclick={startComp}>
+              <Icon name="play" size={12} />
+              <span>{compBusy ? 'Starting…' : 'Start'}</span>
+            </button>
+          {/if}
         </div>
+        {#if $companion}
+          <div class="companion">
+            <div class="row-label">
+              <span>Open on your phone</span>
+              <code class="comp-url">{$companion.url}</code>
+            </div>
+            <div class="token-big" aria-label="Companion token">{$companion.token || $config.companionToken}</div>
+            <p class="hint">Open in phone browser on same Wi-Fi.</p>
+          </div>
+        {:else}
+          <div class="row">
+            <div class="row-label">
+              <span>Companion token</span>
+              <small>Entered in the phone browser after opening the URL</small>
+            </div>
+            <div class="token-wrap">
+              <code class="token">{$config.companionToken}</code>
+              <button type="button" class="copy" class:done={copied} onclick={copyToken}>
+                <Icon name={copied ? 'check' : 'layers'} size={13} />
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          </div>
+        {/if}
+        {#if compErr}
+          <p class="gen-out err" role="alert">{compErr}</p>
+        {/if}
       </section>
 
       <section class="card">
@@ -324,13 +615,31 @@
       </section>
 
       <section class="card">
+        <h2>Updates</h2>
+        <div class="row">
+          <div class="row-label">
+            <span>Current version {APP_VERSION}</span>
+            <small>Checks the latest GitHub release</small>
+          </div>
+          <button type="button" class="copy" disabled={updateBusy} onclick={checkUpdate}>
+            {updateBusy ? 'Checking…' : 'Check for update'}
+          </button>
+        </div>
+        {#if updateMsg}
+          <p class="gen-out" class:err={updateErr} role={updateErr ? 'alert' : 'status'}>
+            {updateMsg}{#if updateUrl}
+              · <a href={updateUrl} target="_blank" rel="noopener noreferrer">{updateUrl}</a>{/if}
+          </p>
+        {/if}
+      </section>
+
+      <section class="card">
         <h2>About</h2>
         <div class="row">
           <div class="row-label">
-            <span>App version 0.1.2</span>
+            <span>App version {APP_VERSION}</span>
             <small>AuraWall · live shader wallpapers for Windows</small>
           </div>
-          <button type="button" class="copy" disabled title="No update backend yet">Check for updates</button>
         </div>
         <div class="row">
           <div class="row-label">
@@ -370,7 +679,7 @@
       </label>
       <label class="check">
         <input type="checkbox" bind:checked={deleteDocs} />
-        <span>Also delete .aurawall files in Documents</span>
+        <span>Also delete .aurawall files in Documents?</span>
       </label>
       {#if deleteDocs}
         <p class="note">
@@ -616,6 +925,58 @@
 
   .gen-out.err {
     color: #D93025;
+  }
+
+  .gen-out a {
+    color: var(--aw-accent);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .companion {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--aw-text) 5%, transparent);
+    min-width: 0;
+  }
+
+  .comp-url {
+    display: block;
+    user-select: text;
+    overflow-wrap: anywhere;
+  }
+
+  .token-big {
+    font-family: 'Cascadia Mono', Consolas, monospace;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: 4px;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    user-select: text;
+  }
+
+  .weather-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--aw-text) 10%, transparent);
+    overflow: hidden;
+  }
+
+  .weather-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--aw-accent);
   }
 
   .modal-backdrop {
