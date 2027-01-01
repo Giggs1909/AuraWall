@@ -65,6 +65,7 @@ export interface Config {
   multiMonitorMode: MultiMonitorMode;
   widgets: Widget[];
   companionToken: string; // 6 digits
+  lastWallpaper?: string; // store id of the last applied wallpaper, restored on startup
 }
 
 export interface GpuStats {
