@@ -2,8 +2,8 @@
   import { onDestroy } from 'svelte';
   import { activeWallpaper, config, paused, togglePause, wallpaperStatus } from '../lib/store';
   import { magnetic } from '../lib/physics';
-  import { SpringValue } from '../lib/spring.svvelte';
-import Icon from './Icon.svelte';
+  import { SpringValue } from '../lib/spring.svelte';
+  import Icon from './Icon.svelte';
 
   const magX = new SpringValue(0, { stiffness: 250, damping: 22 });
   const magY = new SpringValue(0, { stiffness: 250, damping: 22 });
@@ -20,7 +20,7 @@ import Icon from './Icon.svelte';
     }
     const r = root.getBoundingClientRect();
     const c = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    const radius = Math.hypot(r.width, (r.height) / 2 + 24;
+    const radius = Math.hypot(r.width, r.height) / 2 + 24;
     if (radius <= 0) return;
     const mult = $config.magneticStrength === 'Strong' ? 1.4 : $config.magneticStrength === 'Medium' ? 1 : 0.7;
     const maxPull = 6 * mult * ($config.animation === 'Low' ? 0.5 : 1);
@@ -249,7 +249,7 @@ import Icon from './Icon.svelte';
   @media (max-width: 470px) {
     .bottom-bar {
       gap: 8px;
-      padding-right: 10px;
+      padding-right: 20px;
     }
 
     .meter,
